@@ -139,7 +139,7 @@ const Calendar = () => {
                 </h2>
 
                 {/* ── Day-of-week headers ── */}
-                <div className="grid grid-cols-7 gap-1 sm:gap-3 mb-2 font-sans">
+                <div className="grid grid-cols-7 gap-1 sm:gap-3 mb-3 font-sans">
                     {['Lun', 'Mar', 'Mié', 'Jue', 'Vié', 'Sáb', 'Dom'].map(d => (
                         <div key={d} className="text-center font-bold text-slate-500 dark:text-slate-400 py-1 sm:py-2 text-xs sm:text-sm border-b-2 border-neutral-200 dark:border-slate-800">
                             {d}
@@ -148,8 +148,8 @@ const Calendar = () => {
                 </div>
 
                 {/* ── Calendar grid ── */}
-                <div className="w-full overflow-x-auto">
-                    <div className="grid grid-cols-7 gap-1.5 sm:gap-3 bg-neutral-50 dark:bg-slate-900/60 p-2 sm:p-3 rounded-2xl border border-neutral-200 dark:border-slate-800 transition-colors">
+                <div className="w-full overflow-x-auto pb-1">
+                    <div className="grid grid-cols-7 gap-1.5 sm:gap-3 bg-neutral-50/80 dark:bg-slate-900/60 p-2.5 sm:p-4 rounded-2xl border border-neutral-200/80 dark:border-slate-800 transition-colors">
                         {blanks.map(b => (
                             <div key={`blank-${b}`} className="aspect-square min-w-[36px] sm:min-w-[42px]" />
                         ))}
@@ -166,7 +166,7 @@ const Calendar = () => {
                                     key={day}
                                     onClick={() => handleDayClick(day)}
                                     className={`
-                                    min-h-[52px] h-14 sm:h-20 md:h-24 relative rounded-xl border p-1 sm:p-2
+                                    min-h-[56px] h-14 sm:h-20 md:h-24 relative rounded-xl border p-1.5 sm:p-2.5
                                     flex flex-col justify-between
                                     cursor-pointer transition hover:shadow-md active:scale-95
                                     text-xs sm:text-sm select-none
@@ -188,7 +188,7 @@ const Calendar = () => {
                                         <motion.div
                                             animate={{ scale: [1, 1.25, 1], opacity: [1, 0.6, 1] }}
                                             transition={{ repeat: Infinity, duration: 1.4 }}
-                                            className="absolute top-1 right-1 text-red-500"
+                                            className="absolute top-1.5 right-1.5 text-red-500"
                                         >
                                             <AlertCircle size={14} />
                                         </motion.div>
@@ -321,7 +321,7 @@ const Calendar = () => {
                                 </div>
 
                                 {/* Add-new form */}
-                                <form onSubmit={handleSaveMaturity} className="bg-yellow-50/90 dark:bg-slate-800/90 p-3 sm:p-4 rounded-xl border border-yellow-200/80 dark:border-slate-700 space-y-2.5 font-sans">
+                                <form onSubmit={handleSaveMaturity} className="bg-yellow-50/90 dark:bg-slate-800/90 p-4 sm:p-5 rounded-xl border border-yellow-200/80 dark:border-slate-700 space-y-3 font-sans">
                                     <p className="text-[11px] font-bold uppercase tracking-widest text-yellow-800 dark:text-amber-300 mb-1">+ Anotar vencimiento</p>
 
                                     <input

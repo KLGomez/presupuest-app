@@ -10,7 +10,7 @@ const BudgetPlanner = () => {
     const remaining = data.income - totalBudgeted;
 
     return (
-        <div className="w-full bg-white dark:bg-slate-900/90 rounded-2xl shadow-xl shadow-neutral-400/20 dark:shadow-black/40 border border-neutral-200/60 dark:border-slate-800 p-4 sm:p-6 transition-all duration-200 hover:shadow-2xl">
+        <div className="w-full bg-white dark:bg-slate-900/90 rounded-2xl shadow-md dark:shadow-md dark:shadow-black/40 border border-neutral-200/70 dark:border-slate-800 p-5 sm:p-6 lg:p-7 transition-all duration-200 hover:shadow-lg">
             <h2 className="text-xl sm:text-2xl font-bold font-hand text-slate-700 dark:text-slate-100 mb-6 pb-4 border-b border-slate-100 dark:border-slate-800">
                 📝 Planificación Mensual
             </h2>

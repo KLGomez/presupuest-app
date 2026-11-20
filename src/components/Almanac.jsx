@@ -24,7 +24,7 @@ const Almanac = () => {
     };
 
     return (
-        <div className="bg-white dark:bg-slate-900/90 rounded-2xl shadow-md p-4 sm:p-6 border border-slate-100 dark:border-slate-800 transition-colors">
+        <div className="bg-white dark:bg-slate-900/90 rounded-2xl shadow-md dark:shadow-md dark:shadow-black/40 p-5 sm:p-6 lg:p-7 border border-neutral-200/70 dark:border-slate-800 transition-all duration-200 hover:shadow-lg">
             <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
                 <h3 className="font-hand font-bold text-base sm:text-lg text-slate-700 dark:text-slate-100">📅 Vencimientos</h3>
                 <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide font-sans">

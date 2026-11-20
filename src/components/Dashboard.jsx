@@ -67,7 +67,7 @@ const Dashboard = ({ activeSection = 'dashboard' }) => {
     // Calendar section view
     if (activeSection === 'calendar') {
         return (
-            <div className="w-full max-w-4xl mx-auto mt-2 sm:mt-4">
+            <div className="w-full max-w-5xl mx-auto">
                 <Calendar />
             </div>
         );
@@ -76,15 +76,15 @@ const Dashboard = ({ activeSection = 'dashboard' }) => {
     // Planning section view
     if (activeSection === 'planning') {
         return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-                <div className="flex flex-col gap-4 sm:gap-6 w-full max-w-lg mx-auto lg:max-w-none">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-start">
+                <div className="flex flex-col gap-6 lg:gap-8 w-full">
                     <BudgetPlanner />
                 </div>
-                <div className="flex flex-col gap-4 sm:gap-6 w-full max-w-lg mx-auto lg:max-w-none">
+                <div className="flex flex-col gap-6 lg:gap-8 w-full">
                     <Almanac />
                     {/* Quick summary */}
-                    <div className="w-full bg-white dark:bg-slate-900/90 rounded-2xl shadow-xl shadow-neutral-400/20 dark:shadow-black/40 border border-neutral-200/60 dark:border-slate-800 p-4 sm:p-6 transition-all duration-200 hover:shadow-2xl">
-                        <h3 className="text-lg font-bold font-hand text-slate-700 dark:text-slate-100 mb-4">Resumen Rápido</h3>
+                    <div className="w-full bg-white dark:bg-slate-900/90 rounded-2xl shadow-md dark:shadow-md dark:shadow-black/40 border border-neutral-200/70 dark:border-slate-800 p-5 sm:p-6 lg:p-7 transition-all duration-200 hover:shadow-lg">
+                        <h3 className="text-lg font-bold font-hand text-slate-700 dark:text-slate-100 mb-4 pb-2 border-b border-slate-100 dark:border-slate-800">Resumen Rápido</h3>
                         <div className="space-y-3 font-sans">
                             <div className="flex justify-between">
                                 <span className="text-sm text-slate-500 dark:text-slate-400">Ingreso</span>
@@ -107,11 +107,11 @@ const Dashboard = ({ activeSection = 'dashboard' }) => {
 
     // Dashboard (default) view
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-start">
             {/* LEFT COLUMN: Resumen del Mes */}
-            <div className="flex flex-col gap-4 sm:gap-6 w-full max-w-lg mx-auto lg:max-w-none">
-                <div className="w-full bg-white dark:bg-slate-900/90 rounded-2xl shadow-xl shadow-neutral-400/20 dark:shadow-black/40 border border-neutral-200/60 dark:border-slate-800 p-4 sm:p-6 transition-all duration-200 hover:shadow-2xl">
-                    <div className="flex justify-between items-center mb-5">
+            <div className="flex flex-col gap-6 lg:gap-8 w-full">
+                <div className="w-full bg-white dark:bg-slate-900/90 rounded-2xl shadow-md dark:shadow-md dark:shadow-black/40 border border-neutral-200/70 dark:border-slate-800 p-5 sm:p-6 lg:p-7 transition-all duration-200 hover:shadow-lg">
+                    <div className="flex justify-between items-center mb-5 pb-3 border-b border-slate-100 dark:border-slate-800">
                         <h2 className="text-xl sm:text-2xl font-bold font-hand text-slate-700 dark:text-slate-100">📌 Resumen del Mes</h2>
                     </div>
 
@@ -202,13 +202,13 @@ const Dashboard = ({ activeSection = 'dashboard' }) => {
                 </div>
             </div>
 
-            {/* RIGHT COLUMN: Planificación Mensual */}
-            <div className="lg:col-span-1 flex flex-col gap-4 sm:gap-6 min-h-0 w-full max-w-lg mx-auto lg:max-w-none">
+            {/* RIGHT COLUMN: Vencimientos & Planificación */}
+            <div className="flex flex-col gap-6 lg:gap-8 w-full">
                 {/* Almanac Widget */}
                 <Almanac />
 
                 {/* Category Planning Card */}
-                <div className="w-full bg-white dark:bg-slate-900/90 rounded-2xl shadow-xl shadow-neutral-400/20 dark:shadow-black/40 border border-neutral-200/60 dark:border-slate-800 p-4 sm:p-6 transition-all duration-200 hover:shadow-2xl">
+                <div className="w-full bg-white dark:bg-slate-900/90 rounded-2xl shadow-md dark:shadow-md dark:shadow-black/40 border border-neutral-200/70 dark:border-slate-800 p-5 sm:p-6 lg:p-7 transition-all duration-200 hover:shadow-lg">
                     <div className="flex justify-between items-center mb-5 pb-4 border-b border-slate-100 dark:border-slate-800">
                         <h2 className="text-xl sm:text-2xl font-bold font-hand text-slate-700 dark:text-slate-100">📝 Planificación Mensual</h2>
                         <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide font-sans">{categories.length} Categorías</span>

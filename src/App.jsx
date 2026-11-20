@@ -6,11 +6,11 @@ import Header from './components/Header';
 import Dashboard from './components/Dashboard';
 import ExpenseTracker from './components/ExpenseTracker';
 import BottomNav from './components/BottomNav';
-import { Plus, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 
 const PlannerLayout = () => {
-  const { activeTab, setActiveTab, expenseToPrefill } = usePlanner();
+  const { activeTab, expenseToPrefill } = usePlanner();
   const { playClick } = useSound();
   const [showExpensePanel, setShowExpensePanel] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
@@ -36,46 +36,12 @@ const PlannerLayout = () => {
   };
 
   return (
-    <div className="min-h-screen flex justify-center bg-grid-notebook px-4 sm:px-6 lg:px-8 pt-safe pb-24 md:pb-8 text-slate-800 dark:text-slate-100 transition-colors">
-      <div className="w-full max-w-7xl mx-auto space-y-4 sm:space-y-6">
-        <Header />
-
-        {/* Desktop Top Bar: Controls (Hidden on mobile, replaced by BottomNav) */}
-        <div className="hidden md:flex items-center justify-between">
-          {/* Minimal Section Tabs */}
-          <div className="flex items-center gap-1 bg-white/70 dark:bg-slate-900/70 backdrop-blur-sm rounded-xl p-1 shadow-sm border border-slate-200/50 dark:border-slate-800">
-            {[
-              { id: 'dashboard', label: '📊 Tablero' },
-              { id: 'planning', label: '📝 Plan' },
-              { id: 'calendar', label: '📅 Calendario' },
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => { playClick(); setActiveTab(tab.id); }}
-                className={`px-4 py-2 rounded-lg text-sm font-hand font-bold transition-all ${
-                  activeTab === tab.id
-                    ? 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 shadow-sm'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/50 dark:hover:bg-slate-800/50'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-3">
-            {/* Add Expense Button */}
-            <button
-              onClick={() => { playClick(); setShowExpensePanel(true); }}
-              className="flex items-center gap-2 px-6 py-3 bg-indigo-600 dark:bg-indigo-500 text-white rounded-xl font-medium text-sm shadow-md hover:bg-indigo-700 dark:hover:bg-indigo-600 hover:shadow-lg transition-all active:scale-95"
-            >
-              <Plus size={18} /> Nuevo Gasto
-            </button>
-          </div>
-        </div>
+    <div className="min-h-screen bg-grid-notebook text-slate-800 dark:text-slate-100 transition-colors">
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-safe pt-4 sm:pt-6 lg:pt-8 pb-24 md:pb-12 space-y-6 lg:space-y-8">
+        <Header onOpenNewExpense={() => setShowExpensePanel(true)} />
 
         {/* Main Content */}
-        <main>
+        <main className="w-full">
           <Dashboard activeSection={activeTab} />
         </main>
 
