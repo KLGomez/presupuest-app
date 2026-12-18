@@ -1,7 +1,6 @@
 import {createElement} from 'react'
-import {ChevronLeft,ChevronRight,Volume2,VolumeX,Sun,Moon,Plus,ChartColumn,LayoutGrid,CalendarDays,SlidersHorizontal,Wallet,CalendarRange} from 'lucide-react'
+import {ChevronLeft,ChevronRight,Sun,Moon,Plus,ChartColumn,LayoutGrid,CalendarDays,SlidersHorizontal,Wallet,CalendarRange} from 'lucide-react'
 import {usePlanner} from '../context/PlannerContext'
-import {useSound} from '../context/SoundContext'
 import {useTheme} from '../context/ThemeContext'
 import {shiftMonth} from '../utils/planner'
 import Reminders from './Reminders'
@@ -15,7 +14,6 @@ const sections = [
 
 export default function Header({onOpenNewExpense,account}) {
     const {selectedMonth,setSelectedMonth,activeTab,setActiveTab} = usePlanner()
-    const {playClick,toggleMute,isMuted} = useSound()
     const {isDark,toggleTheme} = useTheme()
     const month = new Date(selectedMonth+'-01T00:00:00').toLocaleDateString('es-AR',{month:'long',year:'numeric'}).replace(' de ',' ')
     return <>
@@ -24,10 +22,9 @@ export default function Header({onOpenNewExpense,account}) {
                 <button className="brand" onClick={()=>setActiveTab('dashboard')}><span><Wallet size={22}/></span>PresupuestApp</button>
                 <nav aria-label="Navegación principal">
                     {sections.map(([id,label,Icon])=><button key={id} aria-current={activeTab===id?'page':undefined}
-                        onClick={()=>{playClick();setActiveTab(id)}}>{createElement(Icon,{size:17})}{label}</button>)}
+                        onClick={()=>setActiveTab(id)}>{createElement(Icon,{size:17})}{label}</button>)}
                 </nav>
                 <div className="tools">
-                    <button aria-label={isMuted?'Activar sonido':'Silenciar'} onClick={toggleMute}>{isMuted?<VolumeX/>:<Volume2/>}</button>
                     <button aria-label={isDark?'Cambiar a modo claro':'Cambiar a modo oscuro'} onClick={toggleTheme}>{isDark?<Sun/>:<Moon/>}</button>
                     <Reminders/>
                     {account}

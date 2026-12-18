@@ -3,7 +3,6 @@ import MonthlyTools from './MonthlyTools';
 import { balances, totals } from '../utils/planner';
 import { usePlanner } from '../context/PlannerContext';
 import { formatCurrency } from '../utils/formatters';
-import { useSound } from '../context/SoundContext';
 
 function CurrencyField({
     value,
@@ -13,7 +12,6 @@ function CurrencyField({
     className = '',
     symbolClassName = '',
     wrapperClassName = '',
-    onFocusSound,
 }) {
     const [draft, setDraft] = useState(null);
     const [invalid, setInvalid] = useState(false);
@@ -54,7 +52,6 @@ function CurrencyField({
                 aria-invalid={invalid || undefined}
                 value={displayed}
                 onFocus={() => {
-                    onFocusSound?.();
                     setInvalid(false);
                     setDraft(value === '' || value == null ? '' : String(value));
                 }}
@@ -79,7 +76,6 @@ function CurrencyField({
 
 const BudgetPlanner = () => {
     const { data, updateIncome, categories, updateBudget, copyPrevious } = usePlanner();
-    const { playClick } = useSound();
 
     const { totalBudgeted } = totals(data);
     const remaining = (Math.round(balances(data).income * 100) - Math.round(totalBudgeted * 100)) / 100;
@@ -100,7 +96,6 @@ const BudgetPlanner = () => {
                     value={data.income || ''}
                     allowEmpty={false}
                     onCommit={updateIncome}
-                    onFocusSound={playClick}
                     wrapperClassName="max-w-[200px]"
                     symbolClassName="text-lg"
                     className="text-xl min-h-[44px] py-1"
@@ -146,7 +141,6 @@ const BudgetPlanner = () => {
                             value={data.budgets[cat.id] ?? ''}
                             allowEmpty={true}
                             onCommit={(val) => updateBudget(cat.id, val)}
-                            onFocusSound={playClick}
                             wrapperClassName="max-w-[120px]"
                             symbolClassName="text-sm"
                             className="text-right text-base min-h-[44px] py-1"

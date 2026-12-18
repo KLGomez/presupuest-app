@@ -84,5 +84,42 @@ export const api = {
     },
     async declineInvite(id) {
         await supabase.rpc('decline_family_invite', {target_invite_id:id}).throwOnError()
+    },
+    async notificationPrefs(userId) {
+        return (await supabase.from('notification_preferences')
+            .select('user_id,email_due_alerts,days_before,timezone')
+            .eq('user_id', userId)
+            .maybeSingle()
+            .throwOnError()).data
+    },
+    async saveNotificationPrefs(userId, { email_due_alerts, days_before, timezone }) {
+        return (await supabase.from('notification_preferences')
+            .upsert({
+                user_id: userId,
+                email_due_alerts: Boolean(email_due_alerts),
+                days_before: Number(days_before),
+                timezone: timezone || 'America/Argentina/Buenos_Aires',
+            }, { onConflict: 'user_id' })
+            .select('user_id,email_due_alerts,days_before,timezone')
+            .single()
+            .throwOnError()).data
+    },
+    async sendTestDueEmail() {
+        const { data } = await supabase.auth.getSession()
+        const token = data?.session?.access_token
+        if (!token) throw new Error('Iniciá sesión para enviar un correo de prueba.')
+        const response = await fetch('/api/due-reminders', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ action: 'test' }),
+        })
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok) {
+            throw new Error(payload?.error || 'No se pudo enviar el correo de prueba.')
+        }
+        return payload?.message || 'Correo de prueba enviado a tu casilla.'
     }
 }

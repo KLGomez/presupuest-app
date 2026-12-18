@@ -3,7 +3,6 @@ import Reports from './components/Reports';
 import Backup from './components/Backup';
 import { useState, useEffect } from 'react';
 import { PlannerProvider, usePlanner } from './context/PlannerContext';
-import { SoundProvider, useSound } from './context/SoundContext';
 import { ThemeProvider } from './context/ThemeContext';
 import Header from './components/Header';
 import Dashboard from './components/Dashboard';
@@ -14,7 +13,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 
 const PlannerLayout = ({account}) => {
   const { activeTab, expenseToPrefill, setExpenseToPrefill, selectedMonth, blocked } = usePlanner();
-  const { playClick } = useSound();
   const [showExpensePanel, setShowExpensePanel] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
 
@@ -108,7 +106,7 @@ const PlannerLayout = ({account}) => {
                       Movimientos
                     </h2>
                     <button
-                      onClick={() => { playClick(); closePanel(); }}
+                      onClick={closePanel}
                       className="touch-target rounded-full text-slate-400 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                       aria-label="Cerrar panel"
                     >
@@ -134,13 +132,11 @@ const PlannerLayout = ({account}) => {
 function App() {
   return (
     <ThemeProvider>
-      <SoundProvider>
-        <Account>{(db, key, account, author) => (
-          <PlannerProvider db={db} key={key} author={author}>
-            <PlannerLayout account={account} />
-          </PlannerProvider>
-        )}</Account>
-      </SoundProvider>
+      <Account>{(db, key, account, author) => (
+        <PlannerProvider db={db} key={key} author={author}>
+          <PlannerLayout account={account} />
+        </PlannerProvider>
+      )}</Account>
     </ThemeProvider>
   );
 }

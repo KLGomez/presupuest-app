@@ -1,18 +1,14 @@
 import { LayoutDashboard, FileText, Calendar, ChartColumn, Plus } from 'lucide-react';
 import { usePlanner } from '../context/PlannerContext';
-import { useSound } from '../context/SoundContext';
 
 const BottomNav = ({ onOpenNewExpense }) => {
   const { activeTab, setActiveTab } = usePlanner();
-  const { playClick } = useSound();
 
   const handleTabChange = (tabId) => {
-    playClick();
     setActiveTab(tabId);
   };
 
   const handleNewExpenseClick = () => {
-    playClick();
     onOpenNewExpense();
   };
 

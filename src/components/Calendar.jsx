@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { usePlanner } from '../context/PlannerContext';
-import { useSound } from '../context/SoundContext';
 import { EXPENSE_TYPES } from '../utils/constants';
 import { formatCurrency } from '../utils/formatters';
 import NoteCard from './ui/NoteCard';
@@ -24,7 +23,6 @@ const Calendar = () => {
 
         setExpenseToPrefill,
     } = usePlanner();
-    const { playClick, playScribble } = useSound();
 
     const selectedDay = calendarDay;
     const setSelectedDay = setCalendarDay;
@@ -75,7 +73,6 @@ const Calendar = () => {
 
     // ── Handlers ───────────────────────────────────────────────────────────
     const handleDayClick = (day) => {
-        playClick();
         setSelectedDay(day);
         setFormData({ service: '', amount: '', type: EXPENSE_TYPES[0].id });
     };
@@ -91,19 +88,16 @@ const Calendar = () => {
             amount,
             date: selectedMonth + '-' + String(selectedDay).padStart(2, '0'),
         })) {
-            playScribble();
             setFormData({ service: '', amount: '', type: EXPENSE_TYPES[0].id });
         }
     };
 
     const handleConvertToExpense = (maturity) => {
-        playClick();
         setExpenseToPrefill(maturity);
         setSelectedDay(null);
     };
 
     const handleDelete = (id) => {
-        playClick();
         if (window.confirm('¿Eliminar este vencimiento?')) deleteMaturity(id);
     };
 

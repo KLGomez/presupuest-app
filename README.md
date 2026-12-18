@@ -27,7 +27,7 @@ Esta app te da un lugar centralizado para registrar, clasificar y anticipar todo
 | 🔄 **Conversión de vencimientos** | Convertí un vencimiento directamente en un gasto registrado |
 | 💾 **Persistencia local** | En modo local los datos se guardan en `localStorage` por mes |
 | 📊 **Gráfico de distribución** | Visualizá la distribución de gastos con un gráfico de dona en colores pastel |
-| 🔇 **Control de sonido** | Efectos de sonido sutiles con opción de silenciar |
+| 📧 **Avisos por correo** | Recordatorios diarios opcionales de vencimientos pendientes (0, 1 o 3 días antes) |
 
 ---
 
@@ -36,7 +36,7 @@ Esta app te da un lugar centralizado para registrar, clasificar y anticipar todo
 - ⚛️ **React 19 + Vite 7** — UI declarativa con hooks, Context API y PWA instalable (`vite-plugin-pwa`)
 - 🎨 **Tailwind CSS v4 + `shell.css`** — Diseño responsive con modo claro/oscuro y tokens propios
 - 🎬 **Framer Motion** — Animaciones fluidas y transiciones
-- 🔊 **Web Audio API** — Efectos de sonido generados en el navegador
+- 📧 **Gmail SMTP (`nodemailer`) + Vercel Cron** — Recordatorios diarios opcionales de vencimientos por correo
 - 🗓️ **Lucide React** — Íconos limpios y consistentes
 - ☁️ **Supabase (Auth + PostgreSQL RLS)** — Espacios personales/familiares, historial de versiones y sincronización optimista
 - 📄 **ExcelJS y jsPDF** — Generación local de reportes anuales en `.xlsx` y `.pdf`
@@ -102,7 +102,6 @@ La aplicación estará disponible en `http://localhost:5173`
 │   │       └── NoteCard.jsx  # Contenedor visual de tarjetas
 │   ├── context/
 │   │   ├── PlannerContext.jsx# Estado global y persistencia
-│   │   ├── SoundContext.jsx  # Control de audio
 │   │   └── ThemeContext.jsx  # Modo claro/oscuro
 │   ├── utils/
 │   │   ├── constants.js      # Categorías y tipos de gasto
@@ -113,6 +112,7 @@ La aplicación estará disponible en `http://localhost:5173`
 │   │   ├── supabase.js       # Cliente y API de Supabase
 │   │   └── sync.js           # Almacén de borradores, conflictos y avisos
 │   └── shell.css             # Sistema visual Horizon y responsive
+├── api/                      # Funciones serverless (cron y correo de prueba Gmail SMTP)
 ├── supabase/migrations/      # Esquema SQL, triggers y políticas RLS
 ├── planner.test.js           # Pruebas de reglas, informes y exportación
 └── cloud.test.js             # Pruebas de sincronización y políticas SQL (PGlite)

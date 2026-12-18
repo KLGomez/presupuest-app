@@ -1,7 +1,6 @@
 import { defaultDate, lastDate } from '../utils/planner';
 import { useState, useRef } from 'react';
 import { usePlanner } from '../context/PlannerContext';
-import { useSound } from '../context/SoundContext';
 import { EXPENSE_TYPES } from '../utils/constants';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { Trash2 } from 'lucide-react';
@@ -9,7 +8,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 const ExpenseTracker = ({ onClose }) => {
     const { categories, cards, editExpense, addExpense, setFilterType, data, deleteExpense, expenseToPrefill, selectedMonth } = usePlanner();
-    const { playSuccess, playDelete } = useSound();
 
     const bill = expenseToPrefill;
     const initial = {
@@ -45,7 +43,6 @@ const ExpenseTracker = ({ onClose }) => {
             ...(bill ? { maturityId: bill.id, sequence: bill.sequence, seriesId: bill.seriesId } : {}),
         };
         if (editing ? !editExpense(editing, fields) : !addExpense(fields, mode, Number(count))) return;
-        playSuccess();
         setFeedback(editing ? 'Cambios guardados' : 'Gasto registrado');
         if (data.filterType !== 'all' && data.filterType !== fields.type) setFilterType('all');
         if (bill) onClose();
@@ -232,7 +229,6 @@ const ExpenseTracker = ({ onClose }) => {
                                         }}>Editar</button>}
                                         <button
                                             onClick={() => {
-                                                playDelete();
                                                 if (window.confirm(expense.maturityId ? '¿Eliminar el gasto y volver a dejar pendiente el vencimiento?' : '¿Eliminar este gasto?')) {
                                                     if (deleteExpense(expense.id) && editing === expense.id) reset();
                                                 }
