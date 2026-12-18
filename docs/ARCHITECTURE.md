@@ -113,9 +113,9 @@ flowchart TD
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): pipeline de integración continua en Node 22 para ramas `main` y `develop` ejecutando `npm ci`, `npm run lint`, `npm test` y `npm run build`.
 
 ### 3.2 Proveedores Globales y Adaptador de Cuenta
-- [`src/App.jsx`](../src/App.jsx): envuelve la aplicación con `ThemeProvider`, `SoundProvider` y `Account`.
+- [`src/App.jsx`](../src/App.jsx): envuelve la aplicación con `ThemeProvider` y `Account`.
   - [`src/context/ThemeContext.jsx`](../src/context/ThemeContext.jsx): persiste el tema en `planner_theme` (o detecta `prefers-color-scheme`), aplica `.dark` en `document.documentElement` y actualiza `<meta name="theme-color">`.
-  - [`src/context/SoundContext.jsx`](../src/context/SoundContext.jsx): sintetiza tonos (`click`, `delete`, `success`, `scribble`) mediante Web Audio API con control de silencio.
+- [`api/due-reminders.js`](../api/due-reminders.js) y [`api/_email.js`](../api/_email.js): función serverless en Vercel que envía resúmenes diarios de vencimientos pendientes mediante Gmail SMTP (`nodemailer`) y permite enviar un correo de prueba autenticado desde la campana de avisos ([`src/components/Reminders.jsx`](../src/components/Reminders.jsx)).
 - [`src/components/Account.jsx`](../src/components/Account.jsx): implementa un patrón *render prop* `(db, key, account)` sobre `PlannerProvider`:
   - Cambia `key` (mediante `generation.current`) cada vez que cambia el almacén activo, forzando un remontaje limpio de `PlannerProvider`.
   - Recuerda el último espacio abierto por usuario en `planner_last_space:<uid>` para reabrirlo automáticamente tras recargar con sesión activa.

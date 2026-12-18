@@ -227,6 +227,27 @@ button:active:not(:disabled){transform:scale(.98)}
 .account-status-msg {font-size:12px;color:var(--muted);line-height:1.4;margin-top:8px}
 .account-status-msg:empty {display:none}
 
+/* ===== REMINDERS MENU ===== */
+.reminders-popover {width:min(360px,92vw);padding:18px;display:grid;gap:10px}
+.reminders-hint {font-size:12px;color:var(--muted);line-height:1.45;margin:0}
+.reminders-list {display:grid;gap:4px}
+.reminders-bill {width:100%;text-align:left;padding:7px 10px;border-radius:10px;background:var(--canvas);color:var(--ink);font-size:13px;font-weight:700}
+.reminders-bill:hover {background:var(--wash);color:var(--accent)}
+.reminders-section {display:grid;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.reminders-section-title {display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0}
+.reminders-email-box {display:grid;gap:8px}
+.reminders-toggle {display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer;min-height:32px}
+.reminders-toggle input[type="checkbox"] {width:16px;height:16px;accent-color:var(--accent);flex-shrink:0;cursor:pointer}
+.reminders-field {display:grid;gap:4px;font-size:12px;font-weight:700;color:var(--muted)}
+.reminders-select {width:100%;min-height:38px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--canvas);color:var(--ink);font-size:13px;font-weight:600}
+.reminders-test-btn {width:100%;min-height:38px;padding:8px 12px;border-radius:10px;background:#087965;color:#fff;font-size:13px;font-weight:700;transition:filter .16s ease}
+.dark .reminders-test-btn {background:#63dfbd;color:#092d2b}
+.reminders-test-btn:hover:not(:disabled) {filter:brightness(1.07)}
+.reminders-link-btn {color:var(--accent);font-size:13px;font-weight:700;text-decoration:underline;text-underline-offset:2px;padding:2px 0;text-align:left;background:transparent}
+.reminders-status {font-size:12px;font-weight:600;color:var(--accent);line-height:1.4;margin:0}
+.reminders-error {font-size:12px;font-weight:600;color:#b91c1c;line-height:1.4;margin:0}
+.dark .reminders-error {color:#fca5a5}
+
 /* ===== LANDING HORIZON ===== */
 .landing {display:flex;flex-direction:column}
 .landing-nav {position:sticky;top:0;z-index:30}

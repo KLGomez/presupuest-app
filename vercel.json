@@ -33,8 +33,14 @@
   ],
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/due-reminders",
+      "schedule": "0 12 * * *"
     }
   ]
 }

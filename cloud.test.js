@@ -33,6 +33,7 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     await db.exec(readFileSync('supabase/migrations/20261218140500_security_hardening.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261218164500_family_invites.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261218170500_member_profiles.sql','utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261218181500_email_due_notifications.sql','utf8'))
     await db.exec('set role anon')
     await assert.rejects(rows('select * from planner_spaces'))
     await db.exec('set role authenticated')
@@ -129,8 +130,54 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     await db.exec("update planner_spaces set members='{}' where kind='family'")
     await as(member, 'ana@gmail.com')
     assert.equal((await rows('select * from planner_spaces')).length,0)
+
+    // Preferencias de correo: RLS, validación de zona horaria/days_before y bloqueo de tablas internas
+    await as(owner, 'owner@gmail.com')
+    await db.exec("insert into public.notification_preferences(user_id,email_due_alerts,days_before,timezone) values ('"+owner+"',true,3,'America/Argentina/Buenos_Aires')")
+    await assert.rejects(db.exec("update public.notification_preferences set days_before=7 where user_id='"+owner+"'"))
+    await assert.rejects(db.exec("update public.notification_preferences set timezone='Zona/Invalida' where user_id='"+owner+"'"))
+    assert.equal((await rows('select email_due_alerts, days_before from public.notification_preferences')).length,1)
+    await assert.rejects(rows('select * from public.maturity_email_logs'))
+    await assert.rejects(rows('select * from public.due_maturities_to_notify()'))
+    await as(other, 'intruso@gmail.com')
+    assert.equal((await rows('select * from public.notification_preferences')).length,0)
+    await assert.rejects(db.exec("insert into public.notification_preferences(user_id,email_due_alerts) values ('"+owner+"',false)"))
+
+    // Consulta interna del cron (service_role / postgres): filtra pendientes, cruza año y deduplica con maturity_email_logs
+    await as(owner, 'owner@gmail.com')
+    const personalId = (await rows("select id from planner_spaces where kind='personal'"))[0].id
+    const decPayload = JSON.stringify({
+        version: 1,
+        entries: {
+            'planner-2026-12': {
+                maturities: [
+                    { id: 'm-today', service: 'Internet', amount: 12500, date: '2026-12-31', status: 'pending' },
+                    { id: 'm-paid', service: 'Gas', amount: 5000, date: '2026-12-31', status: 'paid' },
+                ],
+            },
+            'planner-2027-01': {
+                maturities: [
+                    { id: 'm-jan', service: 'Expensas', amount: 45000, date: '2027-01-02', status: 'pending', card: 'Visa', sequence: '2/6' },
+                    { id: 'm-far', service: 'Seguro', amount: 20000, date: '2027-01-10', status: 'pending' },
+                ],
+            },
+        },
+    })
+    await db.exec(`update planner_spaces set payload='${decPayload}'::jsonb where id='${personalId}'::uuid`)
+    await db.exec('reset role')
+    const dueFirst = await rows("select user_id, email, display_name, space_id, maturity_id, service, amount::float8 as amount, due_date::text as due_date, card, sequence from public.due_maturities_to_notify('2026-12-31T12:00:00Z'::timestamptz)")
+    assert.equal(dueFirst.length, 2)
+    assert.equal(dueFirst[0].maturity_id, 'm-today')
+    assert.equal(dueFirst[0].email, 'owner@gmail.com')
+    assert.equal(dueFirst[1].maturity_id, 'm-jan')
+    assert.equal(dueFirst[1].due_date, '2027-01-02')
+    assert.equal(dueFirst[1].card, 'Visa')
+    await db.exec(`insert into public.maturity_email_logs(user_id,space_id,maturity_id,due_date) values ('${owner}','${personalId}','m-today','2026-12-31'),('${owner}','${personalId}','m-jan','2027-01-02')`)
+    const dueAfter = await rows("select maturity_id from public.due_maturities_to_notify('2026-12-31T12:00:00Z'::timestamptz)")
+    assert.equal(dueAfter.length, 0)
 })
 
+import {buildDueReminderEmail,buildTestReminderEmail,escapeHtml,groupNotificationsByUser} from './api/_email.js'
 import {clearAccountDrafts,spaceStore,upcoming} from './src/utils/sync.js'
 import {authProviderLabel,buildInviteUrl,clearPendingInvite,displayAccountName,friendlyUserName,googleOAuthOptions,hasLocalPlannerData,readInviteTokenFromUrl,readOAuthCallbackError,readPendingInvite,resolveDefaultSpace,savePendingInvite,shortAuthorName,spaceDisplayLabel,userInitials} from './src/utils/auth.js'
 import {backup,readMonth,saveMonth} from './src/utils/planner.js'
@@ -343,4 +390,29 @@ test('friendlyUserName, userInitials y spaceDisplayLabel ocultan datos técnicos
     assert.equal(spaceDisplayLabel(spaces[2], 'u1', spaces.slice(0, 3)), 'Familia compartida')
     assert.equal(spaceDisplayLabel(spaces[2], 'u1', spaces), 'Familia compartida 1')
     assert.equal(spaceDisplayLabel(spaces[3], 'u1', spaces), 'Familia compartida 2')
+})
+
+test('helpers de correo de vencimientos escapan HTML, agrupan por usuario y arman resumen', () => {
+    assert.equal(escapeHtml('<script>"a" & \'b\'</script>'), '&lt;script&gt;&quot;a&quot; &amp; &#39;b&#39;&lt;/script&gt;')
+    const grouped = groupNotificationsByUser([
+        { user_id: 'u1', email: 'ana@gmail.com', display_name: 'Ana', service: 'Luz', amount: 15000, due_date: '2026-12-20', space_kind: 'personal' },
+        { user_id: 'u1', email: 'ana@gmail.com', display_name: 'Ana', service: '<Agua>', amount: 8000, due_date: '2026-12-21', space_kind: 'family', card: 'Visa', sequence: '2/3' },
+        { user_id: 'u2', email: 'luis@gmail.com', display_name: 'Luis', service: 'Gas', amount: 9000, due_date: '2026-12-20', space_kind: 'personal' },
+    ])
+    assert.equal(grouped.length, 2)
+    assert.equal(grouped[0].items.length, 2)
+    const email = buildDueReminderEmail({
+        displayName: 'Ana',
+        items: grouped[0].items,
+        appUrl: 'https://planner-presupuest-app.vercel.app',
+    })
+    assert.equal(email.subject, 'PresupuestApp: tenés 2 vencimientos próximos')
+    assert.match(email.text, /Luz/)
+    assert.match(email.text, /20\/12\/2026/)
+    assert.match(email.text, /23\.000/)
+    assert.equal(email.html.includes('<Agua>'), false)
+    assert.equal(email.html.includes('&lt;Agua&gt;'), true)
+    const testEmail = buildTestReminderEmail({ displayName: 'Ana', appUrl: 'https://planner-presupuest-app.vercel.app' })
+    assert.match(testEmail.subject, /prueba/)
+    assert.match(testEmail.html, /PresupuestApp/)
 })

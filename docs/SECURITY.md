@@ -19,6 +19,7 @@ Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supaba
   - La tabla `public.planner_invites` ([`supabase/migrations/20261218164500_family_invites.sql`](../supabase/migrations/20261218164500_family_invites.sql)) almacena solo el **hash SHA-256** del token (`token_hash`, oculto por privilegios de columna), vencimiento de 72 h y `invited_email` opcional; las RPCs `create_family_invite`, `accept_family_invite`, `revoke_family_invite` y `decline_family_invite` controlan todo el ciclo de vida.
   - La función RPC `public.leave_family_space(uuid)` (`SECURITY DEFINER`, `search_path = ''`) permite que un familiar invitado abandone el espacio por sí mismo de forma controlada.
   - La función RPC `public.space_member_profiles(uuid)` ([`supabase/migrations/20261218170500_member_profiles.sql`](../supabase/migrations/20261218170500_member_profiles.sql), `SECURITY DEFINER`, `search_path = ''`) devuelve únicamente `id`, `display_name` e `is_owner` para los integrantes de un espacio al que el usuario actual tiene acceso, sin exponer correos electrónicos completos ni otros metadatos de `auth.users`.
+  - Las preferencias de avisos por correo (`public.notification_preferences`) y el registro anti-duplicado (`public.maturity_email_logs`) se definen en [`supabase/migrations/20261218181500_email_due_notifications.sql`](../supabase/migrations/20261218181500_email_due_notifications.sql): RLS por `user_id = auth.uid()` para preferencias, `maturity_email_logs` y la RPC `due_maturities_to_notify` revocados a `anon`/`authenticated` (solo backend `service_role`).
 - **Protección anti-ráfaga del historial:** `save_version()` conserva hasta 20 copias previas por espacio (`OFFSET 20`) y evita insertar snapshots repetidos en intervalos menores a 30 segundos para impedir el desplazamiento masivo del historial mediante ráfagas de `UPDATE`.
 
 ### 1.2 Sesión, sincronización y privacidad en cliente
@@ -28,6 +29,10 @@ Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supaba
   - **Salir de este espacio:** disponible para integrantes en espacios familiares compartidos.
   - **Limpiar borradores en este equipo (`clearAccountDrafts`):** borra `cloud-draft:<uid>:*` y `planner_last_space:<uid>` sin afectar los datos locales de otras cuentas ni `planner-YYYY-MM`.
   - **Cerrar en todos los dispositivos (`scope: 'global'`):** revoca las sesiones activas en otros navegadores o dispositivos.
+- **Avisos de vencimientos por correo (`api/due-reminders.js`):**
+  - El cron diario (`GET /api/due-reminders`) valida `Authorization: Bearer <CRON_SECRET>` usando `crypto.timingSafeEqual`.
+  - El correo de prueba (`POST /api/due-reminders` con `{ action: 'test' }`) exige un JWT válido de Supabase y envía exclusivamente a `user.email` de la sesión autenticada (nunca acepta un destinatario arbitrario).
+  - Las credenciales (`SUPABASE_SERVICE_ROLE_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `CRON_SECRET`) deben vivir solo en variables de entorno de servidor en Vercel (nunca con prefijo `VITE_`). Se recomienda usar una **Contraseña de aplicación** de Gmail dedicada con verificación en 2 pasos activada.
 
 ### 1.3 Cabeceras HTTP de seguridad
 Configuradas tanto para **Cloudflare Pages / Netlify** ([`public/_headers`](../public/_headers)) como para **Vercel** ([`vercel.json`](../vercel.json)):
@@ -39,7 +44,7 @@ Configuradas tanto para **Cloudflare Pages / Netlify** ([`public/_headers`](../p
 
 ## 2. Checklist obligatoria antes de publicar en producción
 
-1. **Aplicar las migraciones SQL** en el proyecto remoto de Supabase en orden (`20261218140500_security_hardening.sql`, `20261218164500_family_invites.sql` y `20261218170500_member_profiles.sql`):
+1. **Aplicar las migraciones SQL** en el proyecto remoto de Supabase en orden (`20261218140500_security_hardening.sql`, `20261218164500_family_invites.sql`, `20261218170500_member_profiles.sql` y `20261218181500_email_due_notifications.sql`):
    ```bash
    npx supabase db push
    ```
