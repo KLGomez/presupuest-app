@@ -21,6 +21,7 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
         $$;
     `)
     await db.exec(readFileSync('supabase/migrations/20261216185348_planner_spaces.sql','utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261218140500_security_hardening.sql','utf8'))
     await db.exec('set role anon')
     await assert.rejects(rows('select * from planner_spaces'))
     await db.exec('set role authenticated')
@@ -40,12 +41,31 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     assert.equal((await rows('select * from planner_versions')).length,0)
     await as(owner)
     assert.equal((await rows('select * from planner_versions')).length,1)
+    // Endurecimiento: rechazar payloads con claves ajenas o tipos inválidos
+    await assert.rejects(db.exec(`update planner_spaces set payload='{"version":1,"entries":{"malicioso":123}}' where kind='family'`))
+    await assert.rejects(db.exec(`update planner_spaces set payload='{"version":1,"entries":{"planner-2026-11":[]}}' where kind='family'`))
+    // Endurecimiento: rechazar titular en members o miembros duplicados
+    await assert.rejects(db.exec(`update planner_spaces set members=array['${owner}'::uuid] where kind='family'`))
+    await assert.rejects(db.exec(`update planner_spaces set members=array['${member}'::uuid,'${member}'::uuid] where kind='family'`))
+    // Endurecimiento anti-ráfaga: múltiples updates en <30s no duplican ni desplazan el snapshot previo
+    await db.exec(`update planner_spaces set payload='{"version":1,"entries":{"planner-cards":["Ráfaga"]}}' where kind='family'`)
+    assert.equal((await rows('select * from planner_versions')).length,1)
+    // Endurecimiento: un integrante puede abandonar voluntariamente vía leave_family_space, pero no editar members directo
+    await as(member)
+    assert.equal((await rows('select * from planner_spaces')).length,1)
+    const familyId = (await rows('select id from planner_spaces'))[0].id
+    await db.exec(`select public.leave_family_space('${familyId}'::uuid)`)
+    assert.equal((await rows('select * from planner_spaces')).length,0)
+    await assert.rejects(db.exec(`select public.leave_family_space('${familyId}'::uuid)`))
+    await as(owner)
+    assert.equal((await rows("select cardinality(members) as n from planner_spaces where kind='family'"))[0].n,0)
+    await db.exec(`update planner_spaces set members=array['${member}'::uuid] where kind='family'`)
     await db.exec("update planner_spaces set members='{}' where kind='family'")
     await as(member)
     assert.equal((await rows('select * from planner_spaces')).length,0)
 })
 
-import {spaceStore,upcoming} from './src/utils/sync.js'
+import {clearAccountDrafts,spaceStore,upcoming} from './src/utils/sync.js'
 import {backup,readMonth,saveMonth} from './src/utils/planner.js'
 
 function fixture() {
@@ -139,4 +159,28 @@ test('Rechaza sincronizar borradores que superan 4 MB sin llamar a api.update', 
     await db.sync({...api, async update(...args){ called = true; return api.update(...args) }})
     assert.equal(called, false)
     assert.match(status, /4 MB/)
+})
+
+test('clearAccountDrafts elimina borradores y último espacio solo de la cuenta indicada', () => {
+    const entries = new Map([
+        ['cloud-draft:a:sp1', '{"revision":1}'],
+        ['cloud-draft:a:sp2', '{"revision":2}'],
+        ['planner_last_space:a', 'sp1'],
+        ['cloud-draft:b:sp1', '{"revision":1}'],
+        ['planner_last_space:b', 'sp1'],
+        ['planner-2026-12', '{"income":100}']
+    ])
+    const storage = {
+        get length(){ return entries.size },
+        key: i => [...entries.keys()][i],
+        removeItem: k => entries.delete(k)
+    }
+    const removed = clearAccountDrafts(storage, 'a')
+    assert.equal(removed, 3)
+    assert.equal(entries.has('cloud-draft:a:sp1'), false)
+    assert.equal(entries.has('cloud-draft:a:sp2'), false)
+    assert.equal(entries.has('planner_last_space:a'), false)
+    assert.equal(entries.has('cloud-draft:b:sp1'), true)
+    assert.equal(entries.has('planner_last_space:b'), true)
+    assert.equal(entries.has('planner-2026-12'), true)
 })

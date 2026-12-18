@@ -32,5 +32,8 @@ export const api = {
     async version(id,revision) {
         return (await supabase.from('planner_versions').select('payload').eq('space_id',id)
             .eq('revision',revision).single().throwOnError()).data.payload
+    },
+    async leave(id) {
+        await supabase.rpc('leave_family_space', {target_space_id:id}).throwOnError()
     }
 }

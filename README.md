@@ -192,3 +192,5 @@ La migración de PostgreSQL está en `supabase/migrations`. Ya se aplicó en el 
 Antes de publicar el frontend, configurá en Supabase Auth la URL del sitio y las redirecciones autorizadas para el dominio definitivo y los orígenes de desarrollo. El registro solicita volver al origen actual. Verificá la confirmación de correo y el inicio de sesión en el dominio elegido.
 
 `npm test` ejecuta las pruebas de reglas y sincronización con datos simulados y las políticas SQL en PostgreSQL local mediante PGlite. No crea usuarios ni escribe en la base remota.
+
+Para más detalles sobre el diseño del sistema y la lista de verificación previa a producción, consultá [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y [docs/SECURITY.md](docs/SECURITY.md).
