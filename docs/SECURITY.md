@@ -18,6 +18,7 @@ Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supaba
   - El trigger bloquea que un integrante modifique `members`, impide duplicados y prohíbe incluir a `owner_id` dentro de `members`.
   - La tabla `public.planner_invites` ([`supabase/migrations/20261218164500_family_invites.sql`](../supabase/migrations/20261218164500_family_invites.sql)) almacena solo el **hash SHA-256** del token (`token_hash`, oculto por privilegios de columna), vencimiento de 72 h y `invited_email` opcional; las RPCs `create_family_invite`, `accept_family_invite`, `revoke_family_invite` y `decline_family_invite` controlan todo el ciclo de vida.
   - La función RPC `public.leave_family_space(uuid)` (`SECURITY DEFINER`, `search_path = ''`) permite que un familiar invitado abandone el espacio por sí mismo de forma controlada.
+  - La función RPC `public.space_member_profiles(uuid)` ([`supabase/migrations/20261218170500_member_profiles.sql`](../supabase/migrations/20261218170500_member_profiles.sql), `SECURITY DEFINER`, `search_path = ''`) devuelve únicamente `id`, `display_name` e `is_owner` para los integrantes de un espacio al que el usuario actual tiene acceso, sin exponer correos electrónicos completos ni otros metadatos de `auth.users`.
 - **Protección anti-ráfaga del historial:** `save_version()` conserva hasta 20 copias previas por espacio (`OFFSET 20`) y evita insertar snapshots repetidos en intervalos menores a 30 segundos para impedir el desplazamiento masivo del historial mediante ráfagas de `UPDATE`.
 
 ### 1.2 Sesión, sincronización y privacidad en cliente
@@ -38,7 +39,7 @@ Configuradas tanto para **Cloudflare Pages / Netlify** ([`public/_headers`](../p
 
 ## 2. Checklist obligatoria antes de publicar en producción
 
-1. **Aplicar las migraciones SQL** en el proyecto remoto de Supabase (`20261218140500_security_hardening.sql` y `20261218164500_family_invites.sql`):
+1. **Aplicar las migraciones SQL** en el proyecto remoto de Supabase en orden (`20261218140500_security_hardening.sql`, `20261218164500_family_invites.sql` y `20261218170500_member_profiles.sql`):
    ```bash
    npx supabase db push
    ```

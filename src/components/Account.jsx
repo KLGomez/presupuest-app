@@ -1,14 +1,13 @@
-import {UserRound} from 'lucide-react'
+import {Check, ChevronDown, Home, LogOut, Plus, UserPlus, UserRound, Users} from 'lucide-react'
 import {useEffect, useState, useRef} from 'react'
 import Landing from './Landing'
 import {api,supabase} from '../utils/supabase'
-import {authProviderLabel,buildInviteUrl,clearPendingInvite,displayAccountName,googleOAuthOptions,hasLocalPlannerData,readInviteTokenFromUrl,readOAuthCallbackError,readPendingInvite,resolveDefaultSpace,savePendingInvite,shortAuthorName} from '../utils/auth'
+import {buildInviteUrl,clearPendingInvite,friendlyUserName,googleOAuthOptions,hasLocalPlannerData,readInviteTokenFromUrl,readOAuthCallbackError,readPendingInvite,resolveDefaultSpace,savePendingInvite,shortAuthorName,spaceDisplayLabel,userInitials} from '../utils/auth'
 import {clearAccountDrafts,spaceStore} from '../utils/sync'
 import {backup} from '../utils/planner'
 
 const button = 'text-indigo-700 dark:text-indigo-300 underline py-2 px-1 font-semibold'
 const primary = 'bg-indigo-600 text-white rounded-xl px-4 py-2 font-semibold'
-const label = row => row.kind === 'personal' ? 'Personal' : 'Familia · ' + row.id.slice(0,8)
 const lastSpaceKey = id => 'planner_last_space:' + id
 
 function readLastSpace(id) {
@@ -73,16 +72,41 @@ function Login({run}) {
     </>
 }
 
-function Owner({row,db,run,reload}) {
-    const [versions,setVersions] = useState([])
-    const [pendingInvites,setPendingInvites] = useState([])
-    const [createdLink,setCreatedLink] = useState('')
+function buildFallbackMembers(row, uid, currentName) {
+    const list = [{
+        id: row.owner_id,
+        display_name: row.owner_id === uid ? currentName : 'Titular del espacio',
+        is_owner: true,
+    }]
+    row.members.forEach((memberId, index) => {
+        list.push({
+            id: memberId,
+            display_name: memberId === uid ? currentName : `Integrante ${index + 1}`,
+            is_owner: false,
+        })
+    })
+    return list
+}
+
+function FamilyPeople({row, uid, currentName, db, run, reload, onLeave}) {
+    const isOwner = row.owner_id === uid
+    const [profiles, setProfiles] = useState(null)
+    const [pendingInvites, setPendingInvites] = useState([])
+    const [showInviteForm, setShowInviteForm] = useState(false)
+    const [createdLink, setCreatedLink] = useState('')
     useEffect(()=>{
-        if (row.kind !== 'family') return
         let valid = true
-        api.invites(row.id).then(list=>{ if (valid) setPendingInvites(list || []) }).catch(()=>{})
+        api.members(row.id)
+            .then(list=>{ if (valid && Array.isArray(list)) setProfiles(list) })
+            .catch(()=>{})
+        if (isOwner) {
+            api.invites(row.id)
+                .then(list=>{ if (valid) setPendingInvites(list || []) })
+                .catch(()=>{})
+        }
         return ()=>{valid=false}
-    },[row.id,row.kind])
+    },[row.id, row.members, isOwner])
+    const people = profiles?.length ? profiles : buildFallbackMembers(row, uid, currentName)
     function changeMembers(members) {
         run(async()=>{
             if (db.dirty || !await api.update(row.id,db.revision,{members})) return 'Sincronizá y volvé a abrir el espacio antes de cambiar integrantes.'
@@ -91,96 +115,89 @@ function Owner({row,db,run,reload}) {
             return 'Integrantes actualizados.'
         })
     }
-    return <div className="space-y-3">
-        {row.kind === 'family' && <>
-            <div className="space-y-2 border-t border-slate-300/40 pt-3">
-                <h4 className="font-bold text-sm">Invitar familiar</h4>
-                <p className="text-xs opacity-80">Creá un enlace de un solo uso (vence en 72 h). Podés indicar su correo de Google para que solo esa cuenta pueda entrar.</p>
-                <form className="space-y-2" onSubmit={event=>{
-                    event.preventDefault()
-                    const form = event.currentTarget
-                    const fields = new FormData(form)
-                    const spaceLabel = fields.get('spaceLabel')?.trim() || 'Espacio familiar'
-                    const email = fields.get('inviteEmail')?.trim() || ''
-                    run(async()=>{
-                        const created = await api.createInvite(row.id, email, spaceLabel)
-                        const link = buildInviteUrl(window.location.origin, created.token)
-                        setCreatedLink(link)
-                        setPendingInvites(await api.invites(row.id) || [])
-                        form.reset()
-                        return email ? 'Invitación creada para ' + email + '. También podés compartir el enlace.' : 'Enlace de invitación creado.'
-                    })
-                }}>
-                    <input className="planner-input w-full" maxLength={60} name="spaceLabel" aria-label="Nombre del espacio" placeholder="Nombre del espacio (ej. Casa)"/>
-                    <input className="planner-input w-full" type="email" name="inviteEmail" aria-label="Correo de Google del familiar" placeholder="Correo de Google del familiar (opcional)"/>
-                    <button className={primary + ' w-full'}>Crear enlace de invitación</button>
-                </form>
-                {createdLink && <div className="p-2 rounded-xl border border-slate-300/50 space-y-2 text-xs">
-                    <p className="break-all font-mono">{createdLink}</p>
-                    <div className="flex flex-wrap gap-3">
-                        <button type="button" className={button} onClick={()=>run(async()=>{
-                            if (!navigator.clipboard?.writeText) return 'Tu navegador no permite copiar automáticamente.'
-                            await navigator.clipboard.writeText(createdLink)
-                            return 'Enlace copiado.'
-                        })}>Copiar enlace</button>
-                        {typeof navigator !== 'undefined' && navigator.share && <button type="button" className={button} onClick={()=>run(async()=>{
-                            await navigator.share({
-                                title: 'Invitación a PresupuestApp',
-                                text: 'Sumate a nuestro espacio familiar en PresupuestApp:',
-                                url: createdLink,
-                            })
-                            return 'Enlace compartido.'
-                        })}>Compartir</button>}
-                    </div>
-                </div>}
-                {!!pendingInvites.length && <div className="space-y-1 text-xs">
-                    <p className="font-bold">Invitaciones pendientes ({pendingInvites.length})</p>
-                    {pendingInvites.map(inv=><div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/30 py-1">
-                        <span className="break-all">{inv.invited_email || 'Enlace abierto (1 uso)'} · vence {new Date(inv.expires_at).toLocaleDateString('es-AR')}</span>
-                        <button type="button" className={button} onClick={()=>run(async()=>{
+    return <div className="account-section">
+        <p className="account-section-title">Personas en este espacio ({people.length})</p>
+        <ul className="account-people-list">
+            {people.map(person => <li key={person.id} className="account-person">
+                <div className="account-person-meta">
+                    <span className="account-person-name">
+                        {person.display_name}{person.id === uid ? ' (vos)' : ''}
+                    </span>
+                </div>
+                {person.is_owner
+                    ? <span className="account-person-tag">Titular</span>
+                    : isOwner && <button type="button" className="account-danger-btn" onClick={()=>{
+                        if (window.confirm(`¿Quitar el acceso de ${person.display_name}?`)) {
+                            changeMembers(row.members.filter(x=>x!==person.id))
+                        }
+                    }}>Quitar</button>}
+            </li>)}
+        </ul>
+        {isOwner && <>
+            {!!pendingInvites.length && <div className="space-y-1.5 pt-1">
+                <p className="account-section-title">Invitaciones pendientes ({pendingInvites.length})</p>
+                <ul className="account-people-list">
+                    {pendingInvites.map(inv=><li key={inv.id} className="account-person">
+                        <div className="grid min-w-0 flex-1">
+                            <span className="account-person-name">{inv.invited_email || 'Enlace activo (1 uso)'}</span>
+                            <span className="account-person-sub">Vence {new Date(inv.expires_at).toLocaleDateString('es-AR')}</span>
+                        </div>
+                        <button type="button" className="account-danger-btn" onClick={()=>run(async()=>{
                             await api.revokeInvite(inv.id)
                             setPendingInvites(await api.invites(row.id) || [])
                             return 'Invitación revocada.'
                         })}>Revocar</button>
-                    </div>)}
-                </div>}
-            </div>
-            {!!row.members.length && <div className="space-y-1 text-xs">
-                <p className="font-bold">Integrantes ({row.members.length})</p>
-                {row.members.map(id=><p className="break-all" key={id}>{id} <button type="button" className={button} onClick={()=>{
-                    if (window.confirm('¿Revocar el acceso de este integrante?')) changeMembers(row.members.filter(x=>x!==id))
-                }}>Quitar</button></p>)}
+                    </li>)}
+                </ul>
             </div>}
-            <details className="text-xs">
-                <summary className="cursor-pointer py-1 font-semibold">Agregar manualmente por ID de cuenta</summary>
-                <form className="flex gap-2 flex-wrap mt-2" onSubmit={event=>{
-                    event.preventDefault()
-                    const id = new FormData(event.currentTarget).get('member').trim().toLowerCase()
-                    if (id !== row.owner_id && !row.members.includes(id) && window.confirm('¿Dar acceso de lectura y edición a ' + id + '?')) changeMembers([...row.members,id])
-                }}>
-                    <input required className="planner-input grow" name="member" aria-label="ID del familiar" placeholder="ID del familiar" pattern="[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"/>
-                    <button className={primary}>Agregar integrante</button>
-                </form>
-            </details>
+            <button type="button" className="account-invite-toggle" aria-expanded={showInviteForm} onClick={()=>setShowInviteForm(v=>!v)}>
+                <UserPlus size={16}/>
+                <span>{showInviteForm ? 'Cerrar invitación' : 'Invitar persona'}</span>
+            </button>
+            {showInviteForm && <form className="account-invite-box" onSubmit={event=>{
+                event.preventDefault()
+                const form = event.currentTarget
+                const fields = new FormData(form)
+                const spaceLabel = fields.get('spaceLabel')?.trim() || 'Espacio familiar'
+                const email = fields.get('inviteEmail')?.trim() || ''
+                run(async()=>{
+                    const created = await api.createInvite(row.id, email, spaceLabel)
+                    const link = buildInviteUrl(window.location.origin, created.token)
+                    setCreatedLink(link)
+                    setPendingInvites(await api.invites(row.id) || [])
+                    form.reset()
+                    return email ? `Invitación creada para ${email}.` : 'Enlace de invitación creado.'
+                })
+            }}>
+                <input className="planner-input w-full" maxLength={60} name="spaceLabel" aria-label="Nombre del espacio" placeholder="Nombre del espacio (ej. Casa)"/>
+                <input className="planner-input w-full" type="email" name="inviteEmail" aria-label="Correo de Google de la persona" placeholder="Correo de Google (opcional)"/>
+                <button className={primary + ' w-full'}>Crear enlace de invitación</button>
+            </form>}
+            {createdLink && <div className="account-invite-link">
+                <p className="break-all font-mono">{createdLink}</p>
+                <div className="flex flex-wrap gap-3">
+                    <button type="button" className="account-link-btn" onClick={()=>run(async()=>{
+                        if (!navigator.clipboard?.writeText) return 'Tu navegador no permite copiar automáticamente.'
+                        await navigator.clipboard.writeText(createdLink)
+                        return 'Enlace copiado.'
+                    })}>Copiar enlace</button>
+                    {typeof navigator !== 'undefined' && navigator.share && <button type="button" className="account-link-btn" onClick={()=>run(async()=>{
+                        await navigator.share({
+                            title: 'Invitación a PresupuestApp',
+                            text: 'Sumate a nuestro espacio familiar en PresupuestApp:',
+                            url: createdLink,
+                        })
+                        return 'Enlace compartido.'
+                    })}>Compartir</button>}
+                </div>
+            </div>}
         </>}
-        {row.kind === 'personal' && <button className={button} onClick={()=>run(async()=>{
-            const copy = backup(localStorage)
-            if (!Object.keys(copy.entries).length) return 'No hay registros locales.'
-            if (Object.keys(db.payload.entries).length) return 'Para evitar sobrescrituras, la migración inicial requiere un espacio vacío.'
-            if (window.confirm('¿Copiar todos los meses, categorías y tarjetas locales a tu espacio personal? El original quedará en este navegador.')) db.replace(copy)
-        })}>Copiar mis datos locales a la nube</button>}
-        <button className={button} onClick={()=>run(async()=>{
-            const history = await api.versions(row.id)
-            setVersions(history)
-            if (!history.length) return 'Todavía no hay copias automáticas.'
-        })}>Ver copias automáticas</button>
-        {!!versions.length && <div className="max-h-40 overflow-auto">
-            {versions.map(v=><button className={button+' block'} key={v.revision} onClick={()=>run(async()=>{
-                const copy = await api.version(row.id,v.revision)
-                if (db.dirty) return 'Sincronizá los cambios antes de restaurar.'
-                if (window.confirm('¿Reemplazar todo el espacio con esta versión?')) db.replace(copy)
-            })}>Restaurar versión {v.revision} · {new Date(v.saved_at).toLocaleString('es-AR')}</button>)}
-        </div>}
+        {!isOwner && <button type="button" className="account-danger-btn justify-self-start" onClick={()=>run(async()=>{
+            if (!window.confirm('¿Salir de este espacio familiar? Podrás volver solo si te invitan de nuevo.')) return
+            await api.leave(row.id)
+            await onLeave()
+            return 'Saliste del espacio familiar.'
+        })}>Salir de este espacio</button>}
     </div>
 }
 
@@ -201,6 +218,7 @@ export default function Account({children}) {
     const [spaceError,setSpaceError] = useState('')
     const [dismissedMigration,setDismissedMigration] = useState(false)
     const [retryTick,setRetryTick] = useState(0)
+    const [versions,setVersions] = useState([])
     const [pendingInviteToken,setPendingInviteToken] = useState(()=>{
         if (typeof window === 'undefined') return ''
         return readInviteTokenFromUrl(window.location.search) || readPendingInvite(sessionStorage)
@@ -243,6 +261,7 @@ export default function Account({children}) {
                 autoOpenedUid.current = null
                 setActive(null)
                 setSpaces([])
+                setVersions([])
                 setRecovering(false)
                 setSpaceError('')
                 setLocalOverride(false)
@@ -297,6 +316,7 @@ export default function Account({children}) {
                 writeLastSpace(uid, full.id)
                 autoOpenedUid.current = uid
                 setSpaceError('')
+                setVersions([])
                 setActive({uid, id:full.id, db:store, key:++generation.current})
                 setStatus('Conectando…')
             } catch {
@@ -317,6 +337,7 @@ export default function Account({children}) {
                 autoOpenedUid.current = null
                 setActive(null)
                 setSpaces([])
+                setVersions([])
                 setSpaceError('El espacio ya no está disponible.')
             }
             if (value === 'Pendiente') {
@@ -356,6 +377,7 @@ export default function Account({children}) {
             autoOpenedUid.current = uid
             setLocalOverride(false)
             setSpaceError('')
+            setVersions([])
             await reload()
             setActive({uid, id:full.id, db:store, key:++generation.current})
             setStatus('Conectando…')
@@ -376,91 +398,180 @@ export default function Account({children}) {
             autoOpenedUid.current = uid
             setLocalOverride(false)
             setSpaceError('')
+            setVersions([])
             await reload()
             setActive({uid,id:full.id,db:store,key:++generation.current})
             setStatus('Conectando…')
         })
     }
+    const visibleIncoming = user ? incomingInvites.filter(inv => !spaces.some(s => s.id === inv.space_id)) : []
     const badge = db ? (row?.kind === 'family' ? 'Familia' : 'Personal') : (user ? 'Local' : '')
-    const accountName = displayAccountName(user)
-    const providerName = authProviderLabel(user)
+    const currentName = friendlyUserName(user)
+    const initials = userInitials(user)
+    const activeSpaceLabel = db ? spaceDisplayLabel(row, uid, spaces) : 'Datos locales'
+    const isSynced = status === 'Sincronizado'
+    const needsSync = Boolean(db && (status === 'Pendiente' || status === 'Error' || status === 'Sin conexión'))
+    const ownsFamily = spaces.some(s => s.owner_id === uid && s.kind === 'family')
+    const ownsPersonal = spaces.some(s => s.owner_id === uid && s.kind === 'personal')
+    const canOfferLocalCopy = Boolean(
+        db && row?.kind === 'personal' && row.owner_id === uid
+        && !Object.keys(db.payload.entries).length && hasLocalPlannerData(localStorage)
+    )
     const account = <details className="tool-menu account">
-        <summary aria-label="Cuenta y espacios" title={status || 'Cuenta y espacios'}>
-            <UserRound/>{badge && <span className="account-badge">{badge}</span>}{db && <i className={status==='Sincronizado'?'ok':''}/>}
+        <summary aria-label="Mi cuenta" title={status || 'Mi cuenta'}>
+            <UserRound/>{badge && <span className="account-badge">{badge}</span>}{db && <i className={isSynced?'ok':''}/>}
         </summary>
-        <div className="tool-body">
-            <h3>{user ? 'Cuenta y espacios' : 'Ingresar a la nube'}</h3>
-            <p>{db ? (row ? label(row) : 'Nube') + ' · ' + status : 'Los datos actuales están en este dispositivo.'}</p>
+        <div className={user ? 'tool-body account-popover' : 'tool-body'}>
+            {!user ? <>
+                <h3>Ingresar a la nube</h3>
+                <p className="text-xs opacity-80 mt-1">Los datos actuales están en este dispositivo.</p>
                 <fieldset disabled={busy} className="space-y-2 py-3 min-w-0">
-                    {!user ? <>
-                        <Login run={run}/>
-                        {guestLocal && <button type="button" className={button + ' block mt-2'} onClick={()=>setGuestLocal(false)}>Volver a la portada</button>}
-                    </> : <>
-                        {recovering && <form className="flex flex-wrap gap-2 pb-2" onSubmit={event=>{
-                            event.preventDefault()
-                            const password = new FormData(event.currentTarget).get('newPassword')
-                            run(async()=>{
-                                const {error} = await supabase.auth.updateUser({password})
-                                if (error) return 'No se pudo actualizar la contraseña.'
-                                setRecovering(false)
-                                return 'Contraseña actualizada.'
-                            })
-                        }}>
-                            <input required className="planner-input grow" minLength={8} name="newPassword" type="password" autoComplete="new-password" placeholder="Nueva contraseña (8 o más)" aria-label="Nueva contraseña"/>
-                            <button className={primary}>Guardar clave</button>
-                        </form>}
-                        <p className="break-all">
-                            {accountName && accountName !== user.email ? `${accountName} · ${user.email}` : user.email} · {providerName} · Mi ID de cuenta · {uid}{' '}
-                            <button type="button" className={button} onClick={()=>run(async()=>{
-                                if (!navigator.clipboard?.writeText) return 'Tu navegador no permite copiar automáticamente.'
-                                await navigator.clipboard.writeText(uid)
-                                return 'ID de cuenta copiado.'
-                            })}>Copiar ID</button>
-                        </p>
-                        <p>Elegí un espacio. Los datos locales solo se copian si lo pedís.</p>
-                        <div className="flex flex-wrap gap-2">
-                            <button className={button} onClick={()=>run(reload)}>Actualizar lista</button>
-                            {spaces.map(s=><button key={s.id} className={primary} onClick={()=>open(s)}>{label(s)} {s.owner_id!==uid && '(compartido)'}</button>)}
-                            {['personal','family'].filter(kind=>!spaces.some(s=>s.owner_id===uid && s.kind===kind)).map(kind=>
-                                <button key={kind} className={primary} onClick={()=>open(kind)}>Crear espacio {kind==='personal'?'personal':'familiar'}</button>)}
-                            {db && <button className={button} onClick={()=>db.sync(api)}>Sincronizar ahora</button>}
-                            {db && <button className={button} onClick={()=>{
-                                if (!db.dirty || window.confirm('Los cambios pendientes se enviarán al volver a abrir el espacio. ¿Continuar?')) {
-                                    clearLastSpace(uid)
-                                    setLocalOverride(true)
-                                    setActive(null)
-                                }
-                            }}>Volver a datos locales</button>}
-                            {row?.kind==='family' && row.owner_id!==uid && db && <button className={button} onClick={()=>run(async()=>{
-                                if (!window.confirm('¿Dejar de participar en este espacio familiar? Podrás volver solo si el titular te invita de nuevo.')) return
-                                await api.leave(row.id)
-                                clearLastSpace(uid)
-                                setActive(null)
-                                await reload()
-                                return 'Saliste del espacio familiar.'
-                            })}>Salir de este espacio</button>}
-                            <button className={button} onClick={()=>run(async()=>{
-                                if (db?.dirty && !window.confirm('Hay cambios pendientes. Se perderán si limpiás los borradores locales. ¿Continuar?')) return
-                                if (!db?.dirty && !window.confirm('¿Eliminar los borradores y preferencias de nube de tu cuenta en este navegador?')) return
-                                clearAccountDrafts(localStorage, uid)
-                                if (db) setActive(null)
-                                return 'Se eliminaron los borradores de tu cuenta en este navegador.'
-                            })}>Limpiar borradores en este equipo</button>
-                            <button className={button} onClick={()=>run(async()=>{
-                                if (db?.dirty && !window.confirm('Hay cambios pendientes. El borrador quedará en este dispositivo. ¿Cerrar sesión?')) return
-                                const {error} = await supabase.auth.signOut({scope:'local'})
-                                if (error) throw error
-                            })}>Cerrar sesión</button>
-                            <button className={button} onClick={()=>run(async()=>{
-                                if (!window.confirm('Se cerrará la sesión en este navegador y se revocarán tus sesiones activas en otros dispositivos. ¿Continuar?')) return
-                                const {error} = await supabase.auth.signOut({scope:'global'})
-                                if (error) throw error
-                            })}>Cerrar en todos los dispositivos</button>
-                        </div>
-                        {row?.owner_id===uid && db && <Owner key={row.id} row={row} db={db} run={run} reload={reload}/>}
-                    </>}
+                    <Login run={run}/>
+                    {guestLocal && <button type="button" className={button + ' block mt-2'} onClick={()=>setGuestLocal(false)}>Volver a la portada</button>}
                 </fieldset>
-                <p role="status">{busy ? 'Procesando…' : message}</p>
+                <p role="status" className="account-status-msg">{busy ? 'Procesando…' : message}</p>
+            </> : <fieldset disabled={busy} className="min-w-0">
+                <div className="account-profile">
+                    <div className="account-avatar" aria-hidden="true">{initials}</div>
+                    <div className="account-profile-info">
+                        <span className="account-profile-name">{currentName}</span>
+                        <span className="account-profile-meta">
+                            {db && <span className={isSynced ? 'account-status-dot ok' : 'account-status-dot'} aria-hidden="true"/>}
+                            <span>{db ? `${activeSpaceLabel} · ${status || 'Conectando…'}` : 'Datos locales'}</span>
+                            {needsSync && <button type="button" className="account-link-btn" onClick={()=>db.sync(api)}>Sincronizar</button>}
+                        </span>
+                    </div>
+                </div>
+                {recovering && <form className="flex flex-wrap gap-2 py-3 border-b border-[var(--line)]" onSubmit={event=>{
+                    event.preventDefault()
+                    const password = new FormData(event.currentTarget).get('newPassword')
+                    run(async()=>{
+                        const {error} = await supabase.auth.updateUser({password})
+                        if (error) return 'No se pudo actualizar la contraseña.'
+                        setRecovering(false)
+                        return 'Contraseña actualizada.'
+                    })
+                }}>
+                    <input required className="planner-input grow" minLength={8} name="newPassword" type="password" autoComplete="new-password" placeholder="Nueva contraseña (8 o más)" aria-label="Nueva contraseña"/>
+                    <button className={primary}>Guardar clave</button>
+                </form>}
+                <div className="account-section">
+                    <p className="account-section-title">Mis espacios</p>
+                    <div className="account-spaces">
+                        {spaces.map(s=>{
+                            const isActive = row?.id === s.id
+                            return <button key={s.id} type="button" className="account-space-btn" aria-current={isActive ? 'true' : undefined} onClick={()=>{ if (!isActive) open(s) }}>
+                                <span className="account-space-btn-label">
+                                    {s.kind === 'family' ? <Users size={15}/> : <Home size={15}/>}
+                                    <span>{spaceDisplayLabel(s, uid, spaces)}</span>
+                                </span>
+                                {isActive && <Check size={16}/>}
+                            </button>
+                        })}
+                        {!ownsPersonal && <button type="button" className="account-space-btn account-space-btn-add" onClick={()=>open('personal')}>
+                            <Plus size={15}/>
+                            <span>Crear espacio personal</span>
+                        </button>}
+                        {!ownsFamily && <button type="button" className="account-space-btn account-space-btn-add" onClick={()=>open('family')}>
+                            <Plus size={15}/>
+                            <span>Crear espacio familiar</span>
+                        </button>}
+                    </div>
+                </div>
+                {row?.kind === 'family' && db && <FamilyPeople
+                    key={row.id}
+                    row={row}
+                    uid={uid}
+                    currentName={currentName}
+                    db={db}
+                    run={run}
+                    reload={reload}
+                    onLeave={async()=>{
+                        clearLastSpace(uid)
+                        autoOpenedUid.current = null
+                        setActive(null)
+                        setVersions([])
+                        await reload()
+                    }}
+                />}
+                {row?.kind !== 'family' && !!visibleIncoming.length && <div className="account-section">
+                    <p className="account-section-title">Invitaciones recibidas ({visibleIncoming.length})</p>
+                    <ul className="account-people-list">
+                        {visibleIncoming.map(inv=><li key={inv.id} className="account-person">
+                            <span className="account-person-name">{inv.space_label}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <button type="button" className="account-link-btn" onClick={()=>acceptFamilyInvite({id:inv.id})}>Unirme</button>
+                                <button type="button" className="account-danger-btn" onClick={()=>run(async()=>{
+                                    await api.declineInvite(inv.id)
+                                    setIncomingInvites(list=>list.filter(x=>x.id!==inv.id))
+                                    return 'Invitación rechazada.'
+                                })}>Rechazar</button>
+                            </div>
+                        </li>)}
+                    </ul>
+                </div>}
+                <details className="account-advanced">
+                    <summary>
+                        <span>Opciones avanzadas</span>
+                        <ChevronDown/>
+                    </summary>
+                    <div className="account-advanced-body">
+                        {row?.owner_id === uid && db && <button type="button" className="account-advanced-item" onClick={()=>run(async()=>{
+                            const history = await api.versions(row.id)
+                            setVersions(history)
+                            if (!history.length) return 'Todavía no hay copias automáticas.'
+                        })}>Ver copias automáticas</button>}
+                        {!!versions.length && <div className="account-versions">
+                            {versions.map(v=><button type="button" className="account-link-btn" key={v.revision} onClick={()=>run(async()=>{
+                                const copy = await api.version(row.id,v.revision)
+                                if (db.dirty) return 'Sincronizá los cambios antes de restaurar.'
+                                if (window.confirm('¿Reemplazar todo el espacio con esta versión?')) db.replace(copy)
+                            })}>Restaurar versión {v.revision} · {new Date(v.saved_at).toLocaleString('es-AR')}</button>)}
+                        </div>}
+                        {canOfferLocalCopy && <button type="button" className="account-advanced-item" onClick={()=>run(async()=>{
+                            const copy = backup(localStorage)
+                            if (!Object.keys(copy.entries).length) return 'No hay registros locales.'
+                            if (window.confirm('¿Copiar todos los meses, categorías y tarjetas locales a tu espacio personal? El original quedará en este navegador.')) db.replace(copy)
+                        })}>Copiar datos locales a la nube</button>}
+                        {db && <button type="button" className="account-advanced-item" onClick={()=>db.sync(api)}>Sincronizar ahora</button>}
+                        <button type="button" className="account-advanced-item" onClick={()=>run(reload)}>Actualizar espacios</button>
+                        {db && <button type="button" className="account-advanced-item" onClick={()=>{
+                            if (!db.dirty || window.confirm('Los cambios pendientes se enviarán al volver a abrir el espacio. ¿Continuar?')) {
+                                clearLastSpace(uid)
+                                setLocalOverride(true)
+                                setActive(null)
+                                setVersions([])
+                            }
+                        }}>Volver a datos locales</button>}
+                        <button type="button" className="account-advanced-item" onClick={()=>run(async()=>{
+                            if (db?.dirty && !window.confirm('Hay cambios pendientes. Se perderán si limpiás los borradores locales. ¿Continuar?')) return
+                            if (!db?.dirty && !window.confirm('¿Eliminar los borradores y preferencias de nube de tu cuenta en este navegador?')) return
+                            clearAccountDrafts(localStorage, uid)
+                            if (db) {
+                                setActive(null)
+                                setVersions([])
+                            }
+                            return 'Se eliminaron los borradores de tu cuenta en este navegador.'
+                        })}>Limpiar borradores en este equipo</button>
+                        <button type="button" className="account-advanced-item" onClick={()=>run(async()=>{
+                            if (!window.confirm('Se cerrará la sesión en este navegador y se revocarán tus sesiones activas en otros dispositivos. ¿Continuar?')) return
+                            const {error} = await supabase.auth.signOut({scope:'global'})
+                            if (error) throw error
+                        })}>Cerrar en todos los dispositivos</button>
+                    </div>
+                </details>
+                <div className="account-footer">
+                    <button type="button" className="account-signout" onClick={()=>run(async()=>{
+                        if (db?.dirty && !window.confirm('Hay cambios pendientes. El borrador quedará en este dispositivo. ¿Cerrar sesión?')) return
+                        const {error} = await supabase.auth.signOut({scope:'local'})
+                        if (error) throw error
+                    })}>
+                        <LogOut size={15}/>
+                        <span>Cerrar sesión</span>
+                    </button>
+                </div>
+                <p role="status" className="account-status-msg">{busy ? 'Procesando…' : message}</p>
+            </fieldset>}
         </div>
     </details>
     if (!authReady) {
@@ -496,7 +607,6 @@ export default function Account({children}) {
         user && db && row?.kind === 'personal' && row.owner_id === uid
         && !Object.keys(db.payload.entries).length && !dismissedMigration && hasLocalPlannerData(localStorage)
     )
-    const visibleIncoming = user ? incomingInvites.filter(inv => !spaces.some(s => s.id === inv.space_id)) : []
     const author = row?.kind === 'family' ? shortAuthorName(user) : ''
     return <>
             {authError && <div role="alert" className="max-w-7xl mx-auto p-3 flex items-center justify-between gap-2">
