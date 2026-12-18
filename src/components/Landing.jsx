@@ -70,7 +70,7 @@ const SECURITY_BLOCKS = [
   },
 ];
 
-export default function Landing({ authForm, busy, message, authError, onDismissError, onTryLocal }) {
+export default function Landing({ authForm, busy, message, authError, hasPendingInvite = false, onDismissError, onTryLocal }) {
   const { isDark, toggleTheme } = useTheme();
   const year = new Date().getFullYear();
 
@@ -137,6 +137,11 @@ export default function Landing({ authForm, busy, message, authError, onDismissE
             </div>
 
             <div className="landing-auth-body">
+              {hasPendingInvite && (
+                <div role="status" className="landing-invite-callout">
+                  Te invitaron a sumarte a un espacio familiar. Ingresá con Google o con tu correo para aceptar la invitación.
+                </div>
+              )}
               {authError && (
                 <div role="alert" className="landing-alert">
                   <span>{authError}</span>

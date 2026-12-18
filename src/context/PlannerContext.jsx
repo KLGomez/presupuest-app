@@ -17,7 +17,7 @@ function load(db,monthKey) {
     }
 }
 
-export const PlannerProvider = ({ children, db }) => {
+export const PlannerProvider = ({ children, db, author = '' }) => {
     const [snapshot, setSnapshot] = useState(() => load(db,getMonthYearKey(new Date())))
     const [calendarDay, setCalendarDay] = useState(null)
     const [activeTab, changeTab] = useState('dashboard')
@@ -94,12 +94,15 @@ export const PlannerProvider = ({ children, db }) => {
             ...data, budgets:amount === '' ? Object.fromEntries(Object.entries(data.budgets).filter(([key]) => key !== id))
                 : {...data.budgets, [id]:Number(amount)}
         })),
-        addExpense: (expense, mode, count) => mode && mode !== 'once'
-            ? commit(null, [expense, mode, count])
-            : commit(data => register(data, expense)),
+        addExpense: (expense, mode, count) => {
+            const payload = author ? {...expense, addedBy: author} : expense
+            return mode && mode !== 'once'
+                ? commit(null, [payload, mode, count])
+                : commit(data => register(data, payload))
+        },
         deleteExpense: id => commit(data => removeExpense(data, id)),
         addMaturity: bill => commit(data => ({
-            ...data, maturities:[...data.maturities, {...bill, id:newId(), status:'pending'}]
+            ...data, maturities:[...data.maturities, {...bill, ...(author ? {addedBy: author} : {}), id:newId(), status:'pending'}]
         })),
         // Only unlinked historical payments may be reopened manually.
         reopenMaturity: id => commit(data => ({

@@ -135,8 +135,8 @@ function App() {
   return (
     <ThemeProvider>
       <SoundProvider>
-        <Account>{(db, key, account) => (
-          <PlannerProvider db={db} key={key}>
+        <Account>{(db, key, account, author) => (
+          <PlannerProvider db={db} key={key} author={author}>
             <PlannerLayout account={account} />
           </PlannerProvider>
         )}</Account>

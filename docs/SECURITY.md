@@ -14,8 +14,9 @@ Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supaba
   - Lectura y escritura sobre `planner_spaces` restringidas a `owner_id = auth.uid()` o `auth.uid() = ANY(members)`.
   - Acceso al historial `planner_versions` restringido exclusivamente a `owner_id`.
 - **Validación estructural de `payload->'entries'` en servidor:** el trigger `planner_internal.save_version()` llama a `planner_internal.valid_payload_entries(new.payload)` para rechazar claves arbitrarias o tipos JSON inválidos (solo admite `planner-cards`, `planner-categories` como arrays y `planner-YYYY-MM` como objetos) y mantiene el tope de `4 000 000` bytes.
-- **Integridad de integrantes y abandono voluntario:**
+- **Integridad de integrantes, invitaciones y abandono voluntario:**
   - El trigger bloquea que un integrante modifique `members`, impide duplicados y prohíbe incluir a `owner_id` dentro de `members`.
+  - La tabla `public.planner_invites` ([`supabase/migrations/20261218164500_family_invites.sql`](../supabase/migrations/20261218164500_family_invites.sql)) almacena solo el **hash SHA-256** del token (`token_hash`, oculto por privilegios de columna), vencimiento de 72 h y `invited_email` opcional; las RPCs `create_family_invite`, `accept_family_invite`, `revoke_family_invite` y `decline_family_invite` controlan todo el ciclo de vida.
   - La función RPC `public.leave_family_space(uuid)` (`SECURITY DEFINER`, `search_path = ''`) permite que un familiar invitado abandone el espacio por sí mismo de forma controlada.
 - **Protección anti-ráfaga del historial:** `save_version()` conserva hasta 20 copias previas por espacio (`OFFSET 20`) y evita insertar snapshots repetidos en intervalos menores a 30 segundos para impedir el desplazamiento masivo del historial mediante ráfagas de `UPDATE`.
 
@@ -37,7 +38,7 @@ Configuradas tanto para **Cloudflare Pages / Netlify** ([`public/_headers`](../p
 
 ## 2. Checklist obligatoria antes de publicar en producción
 
-1. **Aplicar la migración SQL de endurecimiento** en el proyecto remoto de Supabase:
+1. **Aplicar las migraciones SQL** en el proyecto remoto de Supabase (`20261218140500_security_hardening.sql` y `20261218164500_family_invites.sql`):
    ```bash
    npx supabase db push
    ```
