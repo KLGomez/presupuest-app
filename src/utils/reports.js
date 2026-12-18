@@ -1,4 +1,5 @@
 import { balances, lastDate, readMonth, shiftMonth, sumAmounts, totals } from './planner.js'
+import { paymentMethodLabel } from './constants.js'
 import { getMonthYearKey } from './formatters.js'
 
 export const labels = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic']
@@ -48,7 +49,7 @@ export function annualReport(db, selected, categories, now = new Date()) {
         for (const [id, amount] of Object.entries(data.budgets)) category(id).budget += Math.round(amount*100)
         for (const e of data.expenses) {
             category(e.categoryId).amount += Math.round(e.amount*100)
-            movements.push([key,e.date,e.description,category(e.categoryId).name,e.type === 'savings' ? 'Ahorro' : 'Gasto',e.card || '',e.amount])
+            movements.push([key,e.date,e.description,category(e.categoryId).name,e.type === 'savings' ? 'Ahorro' : 'Gasto',paymentMethodLabel(e),e.amount])
         }
     }
     const distribution = [...breakdown.values()].map(c => ({
@@ -67,6 +68,6 @@ export function reportTables(report) {
         ]},
         {name:'Categorías', headers:['Categoría','Presupuesto','Uso con ahorro','Participación'], numeric:1,
             rows:distribution.map(c => [c.name,c.budget,c.amount,c.share])},
-        {name:'Movimientos', headers:['Mes','Fecha','Concepto','Categoría','Clase','Tarjeta','Monto'], numeric:6, rows:movements}
+        {name:'Movimientos', headers:['Mes','Fecha','Concepto','Categoría','Clase','Medio de pago','Monto'], numeric:6, rows:movements}
     ]
 }

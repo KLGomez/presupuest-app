@@ -64,6 +64,7 @@ function validateMonth(monthKey, value) {
     }
     for (const row of [...data.expenses, ...data.maturities]) {
         if (row.card != null) check(typeof row.card === 'string')
+        if (row.paymentMethod != null) check(typeof row.paymentMethod === 'string')
         if (row.sequence != null) check(string(row.sequence))
         if (row.addedBy != null) check(typeof row.addedBy === 'string')
         if (row.goalId) check(row.type === 'savings' && data.goals.some(goal => goal.id === row.goalId))
@@ -174,8 +175,8 @@ export function editExpense(data, id, fields) {
     const original = data.expenses.find(e => e.id === id)
     check(original && fields.date.startsWith(data.monthKey + '-') && validDate(fields.date))
     check(money(fields.amount) && fields.amount > 0 && fields.description.trim())
-    const {amount, description, date, type, categoryId, goalId, card} = fields
-    const updated = {...original, amount, description, date, type, categoryId, goalId, card}
+    const {amount, description, date, type, categoryId, goalId, card, paymentMethod} = fields
+    const updated = {...original, amount, description, date, type, categoryId, goalId, card, paymentMethod}
     return {...data, expenses:data.expenses.map(e => e.id === id ? updated : e)}
 }
 

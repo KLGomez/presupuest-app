@@ -4,7 +4,7 @@ import {ArrowUpRight,ArrowDownLeft,PiggyBank,Eye,EyeOff,ChevronRight,Utensils,Bu
 import {balances,totals,sumAmounts} from '../utils/planner'
 import {usePlanner} from '../context/PlannerContext'
 import {formatCurrency as money, formatDate} from '../utils/formatters'
-import {EXPENSE_TYPES} from '../utils/constants'
+import {EXPENSE_TYPES, paymentMethodLabel} from '../utils/constants'
 import Almanac from './Almanac'
 import BudgetPlanner from './BudgetPlanner'
 import Calendar from './Calendar'
@@ -92,8 +92,11 @@ function Movements({open}){
             <option value="all">Todos</option>{EXPENSE_TYPES.map(type=><option key={type.id} value={type.id}>{type.label}</option>)}
         </select></div>
         {!list.length && <p className="hint">{data.expenses.length?'No hay movimientos con este filtro.':'Tus gastos y aportes de ahorro aparecerán acá.'}</p>}
-        {list.slice(0,5).map(e=><div className="movement" key={e.id}><ReceiptText size={18}/><div><b>{e.description}</b>
-            <small>{formatDate(e.date)} · {categories.find(c=>c.id===e.categoryId)?.name}{e.addedBy ? ` · ${e.addedBy}` : ''}</small></div><b>{money(e.amount)}</b></div>)}
+        {list.slice(0,5).map(e=>{
+            const methodLabel = paymentMethodLabel(e)
+            return <div className="movement" key={e.id}><ReceiptText size={18}/><div><b>{e.description}</b>
+                <small>{formatDate(e.date)} · {categories.find(c=>c.id===e.categoryId)?.name}{methodLabel ? ` · ${methodLabel}` : ''}{e.addedBy ? ` · ${e.addedBy}` : ''}</small></div><b>{money(e.amount)}</b></div>
+        })}
         <button className="subtle expand" onClick={open}>{list.length?'Ver y editar movimientos':<><Plus size={16}/>Registrar gasto</>}</button>
     </section>
 }
