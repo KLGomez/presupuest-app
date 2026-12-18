@@ -1,0 +1,60 @@
+# Seguridad y Privacidad — `presupuest-app`
+
+Este documento detalla los controles de seguridad implementados en la aplicación, las verificaciones obligatorias antes de publicar en producción y las limitaciones de privacidad conocidas.
+
+---
+
+## 1. Controles implementados en el repositorio
+
+### 1.1 Base de datos PostgreSQL y RLS (Supabase)
+Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supabase/migrations/20261216185348_planner_spaces.sql) y endurecidos en [`supabase/migrations/20261218140500_security_hardening.sql`](../supabase/migrations/20261218140500_security_hardening.sql):
+
+- **Privilegios mínimos por columna:** `REVOKE ALL` por defecto; el rol `authenticated` solo posee `SELECT`, `INSERT(kind)` y `UPDATE(payload, members)` sobre `public.planner_spaces`, y `SELECT` sobre `public.planner_versions`. No puede manipular `owner_id` ni `revision` desde el cliente.
+- **Row Level Security (RLS):**
+  - Lectura y escritura sobre `planner_spaces` restringidas a `owner_id = auth.uid()` o `auth.uid() = ANY(members)`.
+  - Acceso al historial `planner_versions` restringido exclusivamente a `owner_id`.
+- **Validación estructural de `payload->'entries'` en servidor:** el trigger `planner_internal.save_version()` llama a `planner_internal.valid_payload_entries(new.payload)` para rechazar claves arbitrarias o tipos JSON inválidos (solo admite `planner-cards`, `planner-categories` como arrays y `planner-YYYY-MM` como objetos) y mantiene el tope de `4 000 000` bytes.
+- **Integridad de integrantes y abandono voluntario:**
+  - El trigger bloquea que un integrante modifique `members`, impide duplicados y prohíbe incluir a `owner_id` dentro de `members`.
+  - La función RPC `public.leave_family_space(uuid)` (`SECURITY DEFINER`, `search_path = ''`) permite que un familiar invitado abandone el espacio por sí mismo de forma controlada.
+- **Protección anti-ráfaga del historial:** `save_version()` conserva hasta 20 copias previas por espacio (`OFFSET 20`) y evita insertar snapshots repetidos en intervalos menores a 30 segundos para impedir el desplazamiento masivo del historial mediante ráfagas de `UPDATE`.
+
+### 1.2 Sesión, sincronización y privacidad en cliente
+- **Aislamiento de borradores:** `spaceStore` (`src/utils/sync.js`) aísla cambios no sincronizados bajo `cloud-draft:<userId>:<spaceId>` y valida el tope de `4 MB` (`MAX_PAYLOAD_BYTES`) antes de enviar.
+- **Controles de sesión en [`Account.jsx`](../src/components/Account.jsx):**
+  - **Salir de este espacio:** disponible para integrantes en espacios familiares compartidos.
+  - **Limpiar borradores en este equipo (`clearAccountDrafts`):** borra `cloud-draft:<uid>:*` y `planner_last_space:<uid>` sin afectar los datos locales de otras cuentas ni `planner-YYYY-MM`.
+  - **Cerrar en todos los dispositivos (`scope: 'global'`):** revoca las sesiones activas en otros navegadores o dispositivos.
+
+### 1.3 Cabeceras HTTP de seguridad
+Configuradas tanto para **Cloudflare Pages / Netlify** ([`public/_headers`](../public/_headers)) como para **Vercel** ([`vercel.json`](../vercel.json)):
+- `Content-Security-Policy` restrictiva (`default-src 'self'`, `script-src 'self'`, conexiones limitadas a `'self'`, `https://*.supabase.co` y `wss://*.supabase.co`, `frame-ancestors 'none'`, `object-src 'none'`).
+- `X-Frame-Options: DENY` y `X-Content-Type-Options: nosniff`.
+- `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` restrictiva y `Strict-Transport-Security`.
+
+---
+
+## 2. Checklist obligatoria antes de publicar en producción
+
+1. **Aplicar la migración SQL de endurecimiento** en el proyecto remoto de Supabase:
+   ```bash
+   npx supabase db push
+   ```
+   *(O ejecutar [`supabase/migrations/20261218140500_security_hardening.sql`](../supabase/migrations/20261218140500_security_hardening.sql) desde el SQL Editor de Supabase.)*
+2. **Restringir URLs en Supabase Auth → URL Configuration:**
+   - Configurar **Site URL** con el dominio productivo definitivo (HTTPS).
+   - Limitar **Redirect URLs** únicamente a los orígenes exactos de producción y desarrollo local (evitar comodines abiertos `*`).
+3. **Protección contra bots y abuso en Supabase Auth:**
+   - Habilitar **CAPTCHA** (Cloudflare Turnstile o hCaptcha) en registro, inicio de sesión y recuperación de contraseña.
+   - Revisar y ajustar **Rate Limits** de correo electrónico y autenticación.
+   - Activar **Leaked Password Protection** (verificación de contraseñas comprometidas).
+4. **Verificar cabeceras HTTP en el dominio desplegado:** si usás un hosting distinto a Vercel/Netlify/Cloudflare Pages (por ejemplo, Firebase Hosting o Nginx), trasladar exactamente las cabeceras de [`public/_headers`](../public/_headers) a su archivo de configuración (`firebase.json` o bloque `server`).
+
+---
+
+## 3. Consideraciones y limitaciones conocidas
+
+- **`localStorage` sin cifrar:** tanto los datos en modo local como los borradores pendientes y tokens de sesión de Supabase se almacenan sin cifrado en el navegador. En equipos compartidos, usá un perfil privado de navegador, utilizá **Limpiar borradores en este equipo** y cerrá sesión al finalizar.
+- **Sin cifrado extremo a extremo (E2EE):** Supabase cifra los datos en tránsito (TLS) y en disco, pero la columna `payload` es legible para administradores del proyecto Supabase.
+- **Exportaciones locales:** los archivos `.json`, `.xlsx` y `.pdf` descargados contienen información financiera privada sin contraseña.
+- **Dependencia `exceljs`:** `npm audit --omit=dev` reporta vulnerabilidades transitivas en `exceljs@^4.4.0` asociadas a descompresión/parsing de archivos externos (`unzipper`, `archiver`, `minimatch`, `brace-expansion`). En esta app `exceljs` solo se carga de forma dinámica para generar planillas en memoria del navegador (no procesa archivos subidos por usuarios ni corre en servidor). Aun así, se recomienda reemplazarla a mediano plazo por un generador más liviano.

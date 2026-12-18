@@ -115,3 +115,16 @@ export function upcoming(db, now = new Date()) {
     }
     return bills.sort((a,b)=>a.date.localeCompare(b.date))
 }
+
+export function clearAccountDrafts(storage, userId) {
+    if (!storage || !userId) return 0
+    const prefix = 'cloud-draft:' + userId + ':'
+    const lastKey = 'planner_last_space:' + userId
+    const keys = []
+    for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i)
+        if (key && (key.startsWith(prefix) || key === lastKey)) keys.push(key)
+    }
+    for (const key of keys) storage.removeItem(key)
+    return keys.length
+}
