@@ -5,17 +5,17 @@ const NoteCard = ({ children, className = '', rotate = 0, color = 'white', type 
     const getBackground = () => {
         switch (color) {
             case 'yellow':
-                return 'bg-yellow-100 dark:bg-amber-950/40 dark:border dark:border-amber-700/50 text-slate-800 dark:text-amber-50';
+                return 'bg-yellow-50/90 dark:bg-amber-950/40 border-amber-200/80 dark:border-amber-700/60 text-slate-800 dark:text-amber-50';
             case 'blue':
-                return 'bg-blue-100 dark:bg-blue-950/40 dark:border dark:border-blue-700/50 text-slate-800 dark:text-blue-50';
+                return 'bg-blue-50/90 dark:bg-blue-950/40 border-blue-200/80 dark:border-blue-700/60 text-slate-800 dark:text-blue-50';
             case 'green':
-                return 'bg-green-100 dark:bg-emerald-950/40 dark:border dark:border-emerald-700/50 text-slate-800 dark:text-emerald-50';
+                return 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200/80 dark:border-emerald-700/60 text-slate-800 dark:text-emerald-50';
             case 'pink':
-                return 'bg-pink-100 dark:bg-rose-950/40 dark:border dark:border-rose-700/50 text-slate-800 dark:text-rose-50';
+                return 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200/80 dark:border-rose-700/60 text-slate-800 dark:text-rose-50';
             case 'cream':
-                return 'bg-cream dark:bg-slate-900/90 dark:border dark:border-slate-800 text-slate-800 dark:text-slate-100';
+                return 'bg-[#fbfaf5] dark:bg-slate-900/90 border-neutral-200/70 dark:border-slate-800 text-slate-800 dark:text-slate-100';
             default:
-                return 'bg-white dark:bg-slate-900/90 dark:border dark:border-slate-800 text-slate-800 dark:text-slate-100';
+                return 'bg-white dark:bg-slate-900/90 border-neutral-200/70 dark:border-slate-800 text-slate-800 dark:text-slate-100';
         }
     };
 
@@ -29,7 +29,7 @@ const NoteCard = ({ children, className = '', rotate = 0, color = 'white', type 
                 damping: 15,
                 delay: delay
             }}
-            className={`relative p-4 sm:p-6 ${getBackground()} paper-shadow rounded-2xl transition-colors ${className}`}
+            className={`relative p-5 sm:p-6 lg:p-7 border ${getBackground()} paper-shadow rounded-2xl shadow-md dark:shadow-md dark:shadow-black/50 transition-all ${className}`}
         >
             {/* Visual Fastener */}
             {type === 'pinned' && (

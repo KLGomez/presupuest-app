@@ -10,19 +10,12 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: [
-        'vite.svg',
-        'pwa-192x192.svg',
-        'pwa-512x512.svg',
-        'pwa-maskable.svg',
-        'apple-touch-icon.svg',
-      ],
       manifest: {
         name: 'Planner de Gastos Mensuales',
         short_name: 'Planner',
         description: 'Control y presupuesto mensual de finanzas personales',
-        theme_color: '#fbfaf5',
-        background_color: '#fbfaf5',
+        theme_color: '#f5f7f9',
+        background_color: '#f5f7f9',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',
@@ -51,6 +44,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        globIgnores: ['**/exceljs*.js', '**/jspdf*.js', '**/html2canvas*.js', '**/purify*.js'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -84,4 +78,18 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/')
+          if (!normalized.includes('/node_modules/')) return
+          if (normalized.includes('/react-dom/') || normalized.includes('/react/')) return 'vendor-react'
+          if (normalized.includes('/framer-motion/')) return 'vendor-motion'
+          if (normalized.includes('/@supabase/')) return 'vendor-supabase'
+          if (normalized.includes('/lucide-react/')) return 'vendor-icons'
+        },
+      },
+    },
+  },
 })

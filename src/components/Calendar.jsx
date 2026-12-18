@@ -16,17 +16,18 @@ const TYPE_COLORS = {
 
 const Calendar = () => {
     const {
-        selectedMonth,
+        selectedMonth, calendarDay, setCalendarDay,
         data,
         addMaturity,
-        toggleMaturityStatus,
+        reopenMaturity,
         deleteMaturity,
-        convertMaturityToExpense,
+
         setExpenseToPrefill,
     } = usePlanner();
-    const { playClick, playScribble, playSuccess } = useSound();
+    const { playClick, playScribble } = useSound();
 
-    const [selectedDay, setSelectedDay] = useState(null);
+    const selectedDay = calendarDay;
+    const setSelectedDay = setCalendarDay;
 
     // ── Calendar grid calculation ──────────────────────────────────────────
     const [year, month] = selectedMonth.split('-').map(Number);
@@ -81,46 +82,29 @@ const Calendar = () => {
 
     const handleSaveMaturity = (e) => {
         e.preventDefault();
-        if (!formData.service || !formData.amount) return;
+        const service = formData.service.trim();
+        const amount = Number(formData.amount);
+        if (!service || !Number.isFinite(amount) || amount <= 0) return;
 
-        playScribble();
-        addMaturity({
-            ...formData,
-            amount: parseFloat(formData.amount),
-            date: `${selectedMonth}-${String(selectedDay).padStart(2, '0')}`,
-        });
+        if (addMaturity({
+            ...formData, service,
+            amount,
+            date: selectedMonth + '-' + String(selectedDay).padStart(2, '0'),
+        })) {
+            playScribble();
+            setFormData({ service: '', amount: '', type: EXPENSE_TYPES[0].id });
+        }
     };
 
-    /**
-     * "Convertir en Gasto Real":
-     *  1. Registers the maturity as a real Expense (in the same month's data).
-     *  2. Marks the maturity as "paid".
-     *  3. Pre-fills the ExpenseTracker form so the user can review/edit before confirming.
-     *  4. Navigates to the Expense Tracker panel.
-     */
     const handleConvertToExpense = (maturity) => {
-        playSuccess();
-        // Atomically register expense + mark maturity paid
-        convertMaturityToExpense(maturity);
-        // Pre-fill tracker form — App.jsx useEffect will auto-open the panel
-        setExpenseToPrefill({
-            amount: maturity.amount,
-            description: maturity.service,
-            type: maturity.type,
-            date: maturity.date,
-        });
-        // Close the day popup
+        playClick();
+        setExpenseToPrefill(maturity);
         setSelectedDay(null);
-    };
-
-    const handleToggleStatus = (id) => {
-        playScribble();
-        toggleMaturityStatus(id);
     };
 
     const handleDelete = (id) => {
         playClick();
-        deleteMaturity(id);
+        if (window.confirm('¿Eliminar este vencimiento?')) deleteMaturity(id);
     };
 
     // ── Type label helper ──────────────────────────────────────────────────
@@ -132,14 +116,14 @@ const Calendar = () => {
         <div className="w-full relative">
             <NoteCard color="white" type="taped" className="overflow-visible">
                 <h2 className="text-xl sm:text-2xl font-bold font-hand text-slate-700 dark:text-slate-100 mb-4 sm:mb-6 flex items-center justify-between">
-                    <span>📅 Vencimientos: {selectedMonth}</span>
+                    <span>Vencimientos del mes</span>
                     <div className="text-xs font-sans text-slate-400 dark:text-slate-500 font-normal">
-                        Toca un día para anotar
+                        Elegí un día
                     </div>
                 </h2>
 
                 {/* ── Day-of-week headers ── */}
-                <div className="grid grid-cols-7 gap-1 sm:gap-3 mb-2 font-sans">
+                <div className="grid grid-cols-7 gap-1 sm:gap-3 mb-3 font-sans">
                     {['Lun', 'Mar', 'Mié', 'Jue', 'Vié', 'Sáb', 'Dom'].map(d => (
                         <div key={d} className="text-center font-bold text-slate-500 dark:text-slate-400 py-1 sm:py-2 text-xs sm:text-sm border-b-2 border-neutral-200 dark:border-slate-800">
                             {d}
@@ -148,10 +132,10 @@ const Calendar = () => {
                 </div>
 
                 {/* ── Calendar grid ── */}
-                <div className="w-full overflow-x-auto">
-                    <div className="grid grid-cols-7 gap-1.5 sm:gap-3 bg-neutral-50 dark:bg-slate-900/60 p-2 sm:p-3 rounded-2xl border border-neutral-200 dark:border-slate-800 transition-colors">
+                <div className="w-full overflow-x-auto pb-1">
+                    <div className="grid grid-cols-7 gap-1 sm:gap-3 bg-neutral-50/80 dark:bg-slate-900/60 p-1 sm:p-4 rounded-2xl border border-neutral-200/80 dark:border-slate-800 transition-colors">
                         {blanks.map(b => (
-                            <div key={`blank-${b}`} className="aspect-square min-w-[36px] sm:min-w-[42px]" />
+                            <div key={`blank-${b}`} className="min-w-0" />
                         ))}
 
                         {days.map(day => {
@@ -162,16 +146,19 @@ const Calendar = () => {
                             const isCurrentDay = isToday(day);
 
                             return (
-                                <div
+                                <button
+                                    type="button"
+                                    aria-label={day + ' · ' + maturities.length + ' vencimientos'}
+                                    aria-current={isCurrentDay ? 'date' : undefined}
                                     key={day}
                                     onClick={() => handleDayClick(day)}
                                     className={`
-                                    min-h-[52px] h-14 sm:h-20 md:h-24 relative rounded-xl border p-1 sm:p-2
+                                    min-w-0 min-h-[56px] h-14 sm:h-20 md:h-24 relative rounded-xl border p-1.5 sm:p-2.5
                                     flex flex-col justify-between
                                     cursor-pointer transition hover:shadow-md active:scale-95
                                     text-xs sm:text-sm select-none
                                     ${isCurrentDay
-                                            ? 'bg-yellow-50 dark:bg-indigo-950/40 border-yellow-300 dark:border-indigo-600/70 shadow-sm'
+                                            ? 'bg-slate-50 dark:bg-indigo-950/40 border-slate-300 dark:border-indigo-600/70 shadow-sm'
                                             : 'bg-white dark:bg-slate-800/90 border-neutral-200 dark:border-slate-700/80 hover:bg-neutral-50 dark:hover:bg-slate-700/60'
                                         }
                                 `}
@@ -188,7 +175,7 @@ const Calendar = () => {
                                         <motion.div
                                             animate={{ scale: [1, 1.25, 1], opacity: [1, 0.6, 1] }}
                                             transition={{ repeat: Infinity, duration: 1.4 }}
-                                            className="absolute top-1 right-1 text-red-500"
+                                            className="absolute top-1.5 right-1.5 text-red-500"
                                         >
                                             <AlertCircle size={14} />
                                         </motion.div>
@@ -205,7 +192,7 @@ const Calendar = () => {
                                             />
                                         ))}
                                     </div>
-                                </div>
+                                </button>
                             );
                         })}
                     </div>
@@ -215,19 +202,19 @@ const Calendar = () => {
             {/* ── Day popup ─────────────────────────────────────────────── */}
             <AnimatePresence>
                 {selectedDay && (
-                    <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 transition-opacity">
+                    <div role="dialog" aria-modal="true" aria-label="Vencimientos del día" onKeyDown={e=>{if(e.key==='Escape') setSelectedDay(null)}} className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 transition-opacity">
                         <motion.div
                             initial={{ scale: 0.88, opacity: 0, y: 20 }}
                             animate={{ scale: 1, opacity: 1, y: 0 }}
                             exit={{ scale: 0.88, opacity: 0, y: 20 }}
                             className="max-w-md w-full"
                         >
-                            <NoteCard color="yellow" rotate={-1} type="taped" className="shadow-2xl">
+                            <NoteCard color="white" type="plain" className="shadow-2xl">
 
                                 {/* Header */}
-                                <div className="flex justify-between items-center mb-4 border-b border-yellow-200 dark:border-amber-800/40 pb-2">
+                                <div className="flex justify-between items-center mb-4 border-b border-slate-200 dark:border-slate-700 pb-2">
                                     <h3 className="font-hand font-bold text-lg sm:text-xl text-slate-700 dark:text-amber-100">
-                                        📅 Día {selectedDay} de {selectedMonth}
+                                        {new Date(year, month-1, selectedDay).toLocaleDateString('es-AR',{day:'numeric',month:'long'})}
                                     </h3>
                                     <button
                                         onClick={() => setSelectedDay(null)}
@@ -246,7 +233,7 @@ const Calendar = () => {
                                         return (
                                             <div
                                                 key={m.id}
-                                                className={`p-3 rounded-xl bg-white/90 dark:bg-slate-800/90 border border-yellow-200 dark:border-slate-700 transition-opacity ${isPaid ? 'opacity-60' : ''}`}
+                                                className={`p-3 rounded-xl bg-white/90 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 transition-opacity ${isPaid ? 'opacity-60' : ''}`}
                                             >
                                                 {/* Row 1: dot + name + amount */}
                                                 <div className="flex items-center gap-2 mb-2 font-sans">
@@ -255,7 +242,7 @@ const Calendar = () => {
                                                         style={{ backgroundColor: isPaid ? '#94a3b8' : color }}
                                                     />
                                                     <span className={`font-bold text-base flex-1 ${isPaid ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-700 dark:text-slate-100'}`}>
-                                                        {m.service}
+                                                        {[m.service, m.card, m.sequence].filter(Boolean).join(' · ')}
                                                     </span>
                                                     <span className="text-sm text-slate-800 dark:text-slate-100 font-bold tabular-nums">
                                                         {formatCurrency(m.amount)}
@@ -263,7 +250,7 @@ const Calendar = () => {
                                                 </div>
 
                                                 {/* Row 2: type badge + action buttons */}
-                                                <div className="flex items-center justify-between gap-1.5 flex-wrap pt-1.5 border-t border-yellow-100 dark:border-slate-700/60 font-sans">
+                                                <div className="flex items-center justify-between gap-1.5 flex-wrap pt-1.5 border-t border-slate-100 dark:border-slate-700/60 font-sans">
                                                     <span
                                                         className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full text-white"
                                                         style={{ backgroundColor: color }}
@@ -274,14 +261,15 @@ const Calendar = () => {
                                                     <div className="flex items-center gap-1.5 ml-auto">
                                                         {/* Toggle paid/pending */}
                                                         <button
-                                                            onClick={() => handleToggleStatus(m.id)}
+                                                            disabled={!isPaid || !!m.expenseId}
+                                                            onClick={() => reopenMaturity(m.id)}
                                                             className={`touch-target min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wide border transition-all ${isPaid
                                                                 ? 'bg-green-100 dark:bg-green-950/50 text-green-700 dark:text-green-300 border-green-200 dark:border-green-800 hover:bg-green-200'
                                                                 : 'bg-white dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-600'
                                                                 }`}
                                                         >
                                                             {isPaid ? (
-                                                                <span className="flex items-center gap-1"><Check size={14} /> Pagado</span>
+                                                                <span className="flex items-center gap-1"><Check size={14} /> {m.expenseId ? 'Pagado' : 'Pagado · Reabrir'}</span>
                                                             ) : (
                                                                 'Pendiente'
                                                             )}
@@ -294,13 +282,13 @@ const Calendar = () => {
                                                                 className="touch-target min-h-[40px] px-3 py-1.5 bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 rounded-lg border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-200 font-bold text-xs transition-all flex items-center gap-1"
                                                                 title="Registrar como Gasto Real"
                                                             >
-                                                                <span>Convertir</span> <ArrowRight size={12} />
+                                                                <span>Registrar pago</span> <ArrowRight size={12} />
                                                             </button>
                                                         )}
 
                                                         {/* Delete */}
                                                         <button
-                                                            onClick={() => handleDelete(m.id)}
+                                                            hidden={!!m.expenseId} onClick={() => handleDelete(m.id)}
                                                             className="touch-target w-10 h-10 rounded-lg text-slate-300 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                                                             title="Eliminar vencimiento"
                                                             aria-label="Eliminar vencimiento"
@@ -315,17 +303,18 @@ const Calendar = () => {
 
                                     {getDayMaturities(selectedDay).length === 0 && (
                                         <p className="text-center text-slate-400 dark:text-slate-500 text-sm italic py-4 font-sans">
-                                            Nada anotado aún...
+                                            Sin vencimientos para este día.
                                         </p>
                                     )}
                                 </div>
 
                                 {/* Add-new form */}
-                                <form onSubmit={handleSaveMaturity} className="bg-yellow-50/90 dark:bg-slate-800/90 p-3 sm:p-4 rounded-xl border border-yellow-200/80 dark:border-slate-700 space-y-2.5 font-sans">
-                                    <p className="text-[11px] font-bold uppercase tracking-widest text-yellow-800 dark:text-amber-300 mb-1">+ Anotar vencimiento</p>
+                                <form onSubmit={handleSaveMaturity} className="bg-slate-50/90 dark:bg-slate-800/90 p-4 sm:p-5 rounded-xl border border-slate-200/80 dark:border-slate-700 space-y-3 font-sans">
+                                    <p className="text-[11px] font-bold uppercase tracking-widest text-teal-800 dark:text-teal-300 mb-1">Nuevo vencimiento</p>
 
                                     <input
-                                        className="w-full bg-transparent border-b-2 border-yellow-300 dark:border-slate-600 font-semibold text-base text-slate-700 dark:text-slate-100 placeholder:text-yellow-700/40 dark:placeholder:text-slate-500 focus:outline-none min-h-[40px] py-1"
+                                        required
+                                        className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 font-semibold text-base text-slate-700 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-500 focus:outline-none min-h-[40px] py-1"
                                         placeholder="Nombre del servicio (ej: Luz)"
                                         value={formData.service}
                                         onChange={e => setFormData({ ...formData, service: e.target.value })}
@@ -334,8 +323,9 @@ const Calendar = () => {
 
                                     <div className="grid grid-cols-2 gap-2">
                                         <input
+                                            required
                                             type="number"
-                                            className="w-full bg-transparent border-b-2 border-yellow-300 dark:border-slate-600 font-bold text-slate-700 dark:text-slate-100 placeholder:text-yellow-700/40 dark:placeholder:text-slate-500 focus:outline-none text-base min-h-[40px] py-1 tabular-nums"
+                                            className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 font-bold text-slate-700 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-500 focus:outline-none text-base min-h-[40px] py-1 tabular-nums"
                                             placeholder="$0.00"
                                             value={formData.amount}
                                             min="0.01"
@@ -343,7 +333,7 @@ const Calendar = () => {
                                             onChange={e => setFormData({ ...formData, amount: e.target.value })}
                                         />
                                         <select
-                                            className="w-full bg-transparent border-b-2 border-yellow-300 dark:border-slate-600 text-sm font-semibold text-slate-700 dark:text-slate-100 dark:bg-slate-800 focus:outline-none min-h-[40px] py-1"
+                                            className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 text-sm font-semibold text-slate-700 dark:text-slate-100 dark:bg-slate-800 focus:outline-none min-h-[40px] py-1"
                                             value={formData.type}
                                             onChange={e => setFormData({ ...formData, type: e.target.value })}
                                         >
@@ -355,9 +345,9 @@ const Calendar = () => {
 
                                     <button
                                         type="submit"
-                                        className="w-full min-h-[44px] bg-slate-800 dark:bg-indigo-600 text-white rounded-xl py-2 font-bold text-base hover:bg-slate-700 dark:hover:bg-indigo-500 active:scale-[0.99] transition-all mt-2 shadow-sm"
+                                        className="w-full min-h-[44px] bg-indigo-600 text-white rounded-xl py-2 font-bold text-base hover:bg-slate-700 dark:hover:bg-indigo-500 active:scale-[0.99] transition-all mt-2 shadow-sm"
                                     >
-                                        ✏️ Anotar
+                                        Guardar vencimiento
                                     </button>
                                 </form>
 
