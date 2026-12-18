@@ -145,6 +145,7 @@ i.ok {background:#28bb91}
   .movements .panel-head {flex-wrap:wrap}
 }
 @media(max-width:410px){
+  .brand {font-size:17px;letter-spacing:-.6px}
   .page-heading h1 {font-size:20px}
   .page-heading {gap:7px}
   .tools>button,.tools summary {width:34px}

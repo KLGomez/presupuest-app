@@ -1,4 +1,4 @@
-# Arquitectura Técnica — Planner de Gastos Mensuales (`presupuest-app`)
+# Arquitectura Técnica — PresupuestApp (`presupuest-app`)
 
 Este documento describe la arquitectura, el flujo de entrada y autenticación, las invariantes de dominio, la sincronización en la nube con Supabase, el endurecimiento de seguridad PostgreSQL/HTTP y la estrategia de pruebas de `presupuest-app`.
 
@@ -48,7 +48,7 @@ flowchart TD
 ### 2.1 Espera de sesión inicial, Portada y OAuth Google PKCE
 Definido entre [`src/components/Account.jsx`](../src/components/Account.jsx), [`src/components/Landing.jsx`](../src/components/Landing.jsx), [`src/utils/auth.js`](../src/utils/auth.js) y [`src/utils/supabase.js`](../src/utils/supabase.js):
 
-1. **Barrera `authReady`:** `Account.jsx` muestra una pantalla neutra (`"Cargando Planner…"`) hasta que `supabase.auth.onAuthStateChange` emite su primer evento (`INITIAL_SESSION`). Esto evita parpadeos de la portada cuando ya existe sesión activa o durante el intercambio de código PKCE.
+1. **Barrera `authReady`:** `Account.jsx` muestra una pantalla neutra (`"Cargando PresupuestApp…"`) hasta que `supabase.auth.onAuthStateChange` emite su primer evento (`INITIAL_SESSION`). Esto evita parpadeos de la portada cuando ya existe sesión activa o durante el intercambio de código PKCE.
 2. **Portada concisa (`Landing.jsx`):** Cuando `!user && !guestLocal`, renderiza la portada con:
    - Resumen de capacidades (`#funciones`: presupuesto proyectado, vencimientos/cuotas, informes Excel/PDF, espacios personal y familiar).
    - Garantías de privacidad y seguridad (`#seguridad`: minimización de datos sin conexión bancaria, aislamiento RLS, OAuth PKCE + CSP y exportación/copias bajo control del usuario).
@@ -73,7 +73,7 @@ Definido entre [`src/components/Account.jsx`](../src/components/Account.jsx), [`
 ```mermaid
 flowchart TD
     START["Inicio de App -> Account.jsx"] --> READY{"authReady == true?"}
-    READY -->|"No (espera INITIAL_SESSION)"| SPLASH["Pantalla neutra: Cargando Planner"]
+    READY -->|"No (espera INITIAL_SESSION)"| SPLASH["Pantalla neutra: Cargando PresupuestApp"]
     READY -->|"Si: onAuthStateChange"| SESSION{"Hay sesion activa (user)?"}
 
     SESSION -->|"No"| OAUTH_ERR["readOAuthCallbackError y limpia URL"]

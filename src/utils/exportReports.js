@@ -17,7 +17,7 @@ export async function excelBytes(report) {
         sheet.getCell('A1').font = {size:15,bold:true,color:{argb:blue}}
         sheet.getRow(1).height = 29
         sheet.mergeCells(2,1,2,headers.length)
-        sheet.getCell('A2').value = 'Planner mensual    |    Disponible = ingresos - gastos - ahorro. Los pendientes se muestran por separado.'
+        sheet.getCell('A2').value = 'PresupuestApp    |    Disponible = ingresos - gastos - ahorro. Los pendientes se muestran por separado.'
         sheet.getRow(2).height = 23
         const head = sheet.addRow(headers)
         head.fill = band(blue)
@@ -80,7 +80,7 @@ export async function pdfBytes(report) {
     const pages = doc.getNumberOfPages()
     for (let i=1;i<=pages;i++) {
         doc.setPage(i)
-        doc.setFontSize(9).setTextColor(navy).text('Planner   /   ' + report.year,14,202)
+        doc.setFontSize(9).setTextColor(navy).text('PresupuestApp   /   ' + report.year,14,202)
         doc.text(i + ' / ' + pages,283,202,{align:'right'})
     }
     return doc.output('arraybuffer')
@@ -91,7 +91,7 @@ export async function downloadReport(report, type) {
     const bytes = await (pdf ? pdfBytes(report) : excelBytes(report))
     const mime = pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     const link = document.createElement('a')
-    link.download = 'planner-' + report.year + '.' + type
+    link.download = 'presupuestapp-' + report.year + '.' + type
     link.href = URL.createObjectURL(new Blob([bytes],{type:mime}))
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href),30000)

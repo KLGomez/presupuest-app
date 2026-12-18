@@ -8,7 +8,7 @@ import { registerSW } from 'virtual:pwa-register'
 registerSW({
   immediate: true,
   onOfflineReady() {
-    console.log('Planner listo para trabajar offline');
+    console.log('PresupuestApp listo para trabajar offline');
   },
 })
 
