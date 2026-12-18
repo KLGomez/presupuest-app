@@ -93,7 +93,7 @@ function Movements({open}){
         </select></div>
         {!list.length && <p className="hint">{data.expenses.length?'No hay movimientos con este filtro.':'Tus gastos y aportes de ahorro aparecerán acá.'}</p>}
         {list.slice(0,5).map(e=><div className="movement" key={e.id}><ReceiptText size={18}/><div><b>{e.description}</b>
-            <small>{formatDate(e.date)} · {categories.find(c=>c.id===e.categoryId)?.name}</small></div><b>{money(e.amount)}</b></div>)}
+            <small>{formatDate(e.date)} · {categories.find(c=>c.id===e.categoryId)?.name}{e.addedBy ? ` · ${e.addedBy}` : ''}</small></div><b>{money(e.amount)}</b></div>)}
         <button className="subtle expand" onClick={open}>{list.length?'Ver y editar movimientos':<><Plus size={16}/>Registrar gasto</>}</button>
     </section>
 }

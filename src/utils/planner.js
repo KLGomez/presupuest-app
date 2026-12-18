@@ -65,6 +65,7 @@ function validateMonth(monthKey, value) {
     for (const row of [...data.expenses, ...data.maturities]) {
         if (row.card != null) check(typeof row.card === 'string')
         if (row.sequence != null) check(string(row.sequence))
+        if (row.addedBy != null) check(typeof row.addedBy === 'string')
         if (row.goalId) check(row.type === 'savings' && data.goals.some(goal => goal.id === row.goalId))
     }
     check(money(data.income) && record(data.budgets) && Object.values(data.budgets).every(money))

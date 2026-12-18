@@ -211,6 +211,7 @@ i.ok {background:#28bb91}
 
 .landing-alert {display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid #ef444466;background:#ef444414;color:#991b1b;font-size:13px;line-height:1.4}
 .dark .landing-alert {color:#fecaca;background:#ef444424;border-color:#f8717166}
+.landing-invite-callout {padding:10px 12px;border-radius:12px;border:1px solid var(--accent);background:var(--wash);color:var(--ink);font-size:13px;line-height:1.45;font-weight:700}
 .landing-alert button {min-height:44px;padding-inline:8px;font-weight:800;color:inherit;text-decoration:underline;flex-shrink:0}
 .landing-status {min-height:20px;font-size:13px;color:var(--muted)}
 .landing-status:empty {display:none}

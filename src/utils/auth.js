@@ -60,3 +60,47 @@ export function hasLocalPlannerData(storage) {
     }
     return false
 }
+
+export const PENDING_INVITE_KEY = 'presupuestapp_pending_invite'
+const inviteTokenPattern = /^[a-f0-9]{32,128}$/i
+
+export function readInviteTokenFromUrl(search = '') {
+    const token = new URLSearchParams(search).get('invite')?.trim() || ''
+    return inviteTokenPattern.test(token) ? token : ''
+}
+
+export function buildInviteUrl(origin, token) {
+    return `${origin}/?invite=${encodeURIComponent(token)}`
+}
+
+export function shortAuthorName(user) {
+    const fullName = user?.user_metadata?.full_name || user?.user_metadata?.name || ''
+    const first = fullName.trim().split(/\s+/)[0]
+    if (first) return first.slice(0, 24)
+    const email = user?.email || ''
+    const prefix = email.includes('@') ? email.split('@')[0] : email
+    return prefix.trim().slice(0, 24)
+}
+
+export function readPendingInvite(storage) {
+    try {
+        const value = storage?.getItem(PENDING_INVITE_KEY) || ''
+        return inviteTokenPattern.test(value) ? value : ''
+    } catch {
+        return ''
+    }
+}
+
+export function savePendingInvite(storage, token) {
+    try {
+        if (inviteTokenPattern.test(token || '')) {
+            storage?.setItem(PENDING_INVITE_KEY, token)
+        }
+    } catch { /* Almacenamiento opcional */ }
+}
+
+export function clearPendingInvite(storage) {
+    try {
+        storage?.removeItem(PENDING_INVITE_KEY)
+    } catch { /* Almacenamiento opcional */ }
+}

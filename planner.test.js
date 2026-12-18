@@ -151,6 +151,19 @@ test('Ingresos, metas, tarjetas y categorías sobreviven un respaldo', () => {
     assert.throws(() => saveMonth(dest,readMonth(dest,'2026-12'),{...saved,goals:[]}))
 })
 
+test('addedBy se preserva al registrar, editar y restaurar movimientos', () => {
+    const db = memory()
+    const start = readMonth(db,'2026-12')
+    const saved = saveMonth(db, start, register(start.data, {...purchase, addedBy:'Ana'}))
+    assert.equal(saved.data.expenses[0].addedBy, 'Ana')
+    const edited = editExpense(saved.data, saved.data.expenses[0].id, {...saved.data.expenses[0], amount:150})
+    assert.equal(edited.expenses[0].addedBy, 'Ana')
+    const dest = memory()
+    saveMonth(db, saved, edited)
+    restore(dest, backup(db))
+    assert.equal(readMonth(dest,'2026-12').data.expenses[0].addedBy, 'Ana')
+})
+
 import {annualReport,summarize} from './src/utils/reports.js'
 import {excelBytes,pdfBytes} from './src/utils/exportReports.js'
 

@@ -7,7 +7,10 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     const db = new PGlite()
     t.after(()=>db.close())
     const [owner,member,other] = Array.from({length:3},()=>crypto.randomUUID())
-    const as = id => db.exec("select set_config('test.uid','"+id+"',false)")
+    const as = async (id, email = '') => {
+        await db.exec("select set_config('test.uid','"+id+"',false)")
+        await db.exec("select set_config('test.email','"+email+"',false)")
+    }
     const rows = async sql => (await db.query(sql)).rows
     await db.exec(`
         create role anon;
@@ -19,9 +22,13 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
         create function auth.uid() returns uuid language sql stable as $$
           select current_setting('test.uid')::uuid
         $$;
+        create function auth.jwt() returns jsonb language sql stable as $$
+          select jsonb_build_object('email', coalesce(current_setting('test.email', true), ''))
+        $$;
     `)
     await db.exec(readFileSync('supabase/migrations/20261216185348_planner_spaces.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261218140500_security_hardening.sql','utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261218164500_family_invites.sql','utf8'))
     await db.exec('set role anon')
     await assert.rejects(rows('select * from planner_spaces'))
     await db.exec('set role authenticated')
@@ -57,16 +64,58 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     await db.exec(`select public.leave_family_space('${familyId}'::uuid)`)
     assert.equal((await rows('select * from planner_spaces')).length,0)
     await assert.rejects(db.exec(`select public.leave_family_space('${familyId}'::uuid)`))
-    await as(owner)
+    await as(owner, 'owner@gmail.com')
     assert.equal((await rows("select cardinality(members) as n from planner_spaces where kind='family'"))[0].n,0)
+    // Invitaciones: no exponer token_hash por SELECT
+    await assert.rejects(rows('select token_hash from planner_invites'))
+    // Invitación abierta de un solo uso
+    const openInv = (await rows(`select * from public.create_family_invite('${familyId}'::uuid, null, 'Casa')`))[0]
+    assert.ok(openInv.token && openInv.token.length >= 60)
+    // No-titular no puede crear invitaciones
+    await as(member, 'ana@gmail.com')
+    await assert.rejects(rows(`select * from public.create_family_invite('${familyId}'::uuid, null, 'Casa')`))
+    // Aceptar invitación abierta y verificar uso único
+    const acceptedSpace = (await rows(`select public.accept_family_invite('${openInv.token}', null) as sid`))[0].sid
+    assert.equal(acceptedSpace, familyId)
+    assert.equal((await rows('select * from planner_spaces')).length,1)
+    await assert.rejects(rows(`select public.accept_family_invite('${openInv.token}', null)`))
+    // Salir para probar invitación restringida por correo
+    await db.exec(`select public.leave_family_space('${familyId}'::uuid)`)
+    await as(owner, 'owner@gmail.com')
+    const emailInv = (await rows(`select * from public.create_family_invite('${familyId}'::uuid, 'Ana@gmail.com', 'Casa Gómez')`))[0]
+    assert.equal(emailInv.invited_email, 'ana@gmail.com')
+    // Tercero no ve ni puede aceptar la invitación de ana@gmail.com aun con el token
+    await as(other, 'intruso@gmail.com')
+    assert.equal((await rows('select id from planner_invites')).length,0)
+    await assert.rejects(rows(`select public.accept_family_invite('${emailInv.token}', null)`))
+    await assert.rejects(rows(`select public.decline_family_invite('${emailInv.id}'::uuid)`))
+    // Ana sí la ve por RLS y puede aceptarla por ID
+    await as(member, 'ana@gmail.com')
+    assert.equal((await rows('select id, space_label from planner_invites')).length,1)
+    await rows(`select public.accept_family_invite(null, '${emailInv.id}'::uuid)`)
+    assert.equal((await rows('select * from planner_spaces')).length,1)
+    // Revocación por titular y rechazo por destinatario
+    await db.exec(`select public.leave_family_space('${familyId}'::uuid)`)
+    await as(owner, 'owner@gmail.com')
+    const revInv = (await rows(`select * from public.create_family_invite('${familyId}'::uuid, null, 'Casa')`))[0]
+    await db.exec(`select public.revoke_family_invite('${revInv.id}'::uuid)`)
+    await as(member, 'ana@gmail.com')
+    await assert.rejects(rows(`select public.accept_family_invite('${revInv.token}', null)`))
+    await as(owner, 'owner@gmail.com')
+    const decInv = (await rows(`select * from public.create_family_invite('${familyId}'::uuid, 'ana@gmail.com', 'Casa')`))[0]
+    await as(member, 'ana@gmail.com')
+    await db.exec(`select public.decline_family_invite('${decInv.id}'::uuid)`)
+    await assert.rejects(rows(`select public.accept_family_invite('${decInv.token}', null)`))
+    // Limpiar para cerrar el test con el estado esperado
+    await as(owner, 'owner@gmail.com')
     await db.exec(`update planner_spaces set members=array['${member}'::uuid] where kind='family'`)
     await db.exec("update planner_spaces set members='{}' where kind='family'")
-    await as(member)
+    await as(member, 'ana@gmail.com')
     assert.equal((await rows('select * from planner_spaces')).length,0)
 })
 
 import {clearAccountDrafts,spaceStore,upcoming} from './src/utils/sync.js'
-import {authProviderLabel,displayAccountName,googleOAuthOptions,hasLocalPlannerData,readOAuthCallbackError,resolveDefaultSpace} from './src/utils/auth.js'
+import {authProviderLabel,buildInviteUrl,clearPendingInvite,displayAccountName,googleOAuthOptions,hasLocalPlannerData,readInviteTokenFromUrl,readOAuthCallbackError,readPendingInvite,resolveDefaultSpace,savePendingInvite,shortAuthorName} from './src/utils/auth.js'
 import {backup,readMonth,saveMonth} from './src/utils/planner.js'
 
 function fixture() {
@@ -241,4 +290,19 @@ test('hasLocalPlannerData detecta datos del planner e ignora borradores o claves
     assert.equal(hasLocalPlannerData(makeStorage(['planner_theme', 'planner-2026-12'])), true)
     assert.equal(hasLocalPlannerData(makeStorage(['planner-categories'])), true)
     assert.equal(hasLocalPlannerData(makeStorage(['planner-cards'])), true)
+})
+
+test('helpers de invitación familiar y nombre corto de autor', () => {
+    const token = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+    assert.equal(readInviteTokenFromUrl('?invite=' + token), token)
+    assert.equal(readInviteTokenFromUrl('?invite=invalido'), '')
+    assert.equal(buildInviteUrl('https://planner-presupuest-app.vercel.app', token), 'https://planner-presupuest-app.vercel.app/?invite=' + token)
+    const map = new Map()
+    const storage = { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) }
+    savePendingInvite(storage, token)
+    assert.equal(readPendingInvite(storage), token)
+    clearPendingInvite(storage)
+    assert.equal(readPendingInvite(storage), '')
+    assert.equal(shortAuthorName({ user_metadata: { full_name: 'Ana Gómez' }, email: 'ana@gmail.com' }), 'Ana')
+    assert.equal(shortAuthorName({ email: 'luis.perez@gmail.com' }), 'luis.perez')
 })
