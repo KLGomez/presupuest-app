@@ -32,6 +32,42 @@ export function displayAccountName(user) {
     return user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || ''
 }
 
+export function friendlyUserName(user) {
+    const metaName = (user?.user_metadata?.full_name || user?.user_metadata?.name || '').trim()
+    if (metaName) return metaName
+    const email = (user?.email || '').trim()
+    if (email) {
+        const prefix = email.includes('@') ? email.split('@')[0] : email
+        const words = prefix.split(/[._-]+/).filter(Boolean)
+        if (words.length) {
+            return words.map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+        }
+    }
+    return 'Mi cuenta'
+}
+
+export function userInitials(user) {
+    const name = friendlyUserName(user)
+    const parts = name.split(/\s+/).filter(Boolean)
+    if (!parts.length) return 'P'
+    if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase()
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+}
+
+export function spaceDisplayLabel(space, uid, allSpaces = []) {
+    if (!space) return 'Nube'
+    if (space.kind === 'personal') return 'Personal'
+    if (space.owner_id === uid) return 'Espacio familiar'
+    const shared = Array.isArray(allSpaces)
+        ? allSpaces.filter(s => s.kind === 'family' && s.owner_id !== uid)
+        : []
+    if (shared.length > 1) {
+        const idx = shared.findIndex(s => s.id === space.id)
+        if (idx >= 0) return 'Familia compartida ' + (idx + 1)
+    }
+    return 'Familia compartida'
+}
+
 export function resolveDefaultSpace(spaces, uid, savedId) {
     const list = Array.isArray(spaces) ? spaces : []
     if (savedId && list.some(s => s.id === savedId)) {
