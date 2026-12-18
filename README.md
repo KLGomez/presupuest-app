@@ -176,7 +176,7 @@ La pestaña **Informes** usa el año del mes activo. Seleccioná una barra para 
 
 ## Cuenta y espacios de Supabase
 
-La aplicación abre los datos del dispositivo por defecto. El registro por correo y contraseña está en **Ingresar a la nube**, dentro del ícono de perfil de la esquina superior derecha (también incluye recuperación de contraseña). Confirmá el correo si se solicita, ingresá y creá un espacio personal o familiar. La app recuerda el último espacio abierto al recargar cuando hay sesión activa, y podés volver a **Datos locales** en cualquier momento. Abrir o sincronizar un espacio requiere conexión.
+La aplicación abre los datos del dispositivo por defecto. El registro e ingreso están en **Ingresar a la nube**, dentro del ícono de perfil de la esquina superior derecha, con **Continuar con Google** (OAuth 2.0 + PKCE) o correo y contraseña (incluye recuperación de clave). Si usás correo, confirmá la casilla cuando se solicite; luego creá un espacio personal o familiar. La app recuerda el último espacio abierto al recargar cuando hay sesión activa, y podés volver a **Datos locales** en cualquier momento. Abrir o sincronizar un espacio requiere conexión.
 
 - **Migración inicial.** Desde el mismo navegador y origen de tus datos, abrí tu espacio personal vacío y elegí **Copiar mis datos locales a la nube**. El original se conserva y evoluciona por separado. Para migrar desde otra dirección, exportá el JSON desde el sitio anterior y restauralo en el espacio elegido.
 - **Familia.** El titular agrega o quita integrantes por ID de cuenta. Confirmá el ID con la persona antes de otorgar acceso. Cada cuenta puede tener un espacio propio de cada tipo y participar en varios espacios compartidos. Se admiten hasta 12 integrantes adicionales por familia. Todos pueden leer y editar el presupuesto familiar. Solo el titular administra integrantes y restaura versiones históricas.
@@ -190,6 +190,11 @@ La aplicación abre los datos del dispositivo por defecto. El registro por corre
 La migración de PostgreSQL está en `supabase/migrations`. Ya se aplicó en el proyecto conectado. El cliente incluye la URL pública y la clave publicable y permite sustituir ambas mediante `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` en `.env.local` (podés usar `.env.example` como plantilla). Nunca uses una clave secreta en el frontend.
 
 Antes de publicar el frontend, configurá en Supabase Auth la URL del sitio y las redirecciones autorizadas para el dominio definitivo y los orígenes de desarrollo. El registro solicita volver al origen actual. Verificá la confirmación de correo y el inicio de sesión en el dominio elegido.
+
+Para habilitar **Continuar con Google**:
+1. En **Google Cloud Console → APIs y servicios → Credenciales**, creá un **ID de cliente de OAuth 2.0 (Aplicación web)** y agregá como URI de redireccionamiento autorizado `https://<tu-proyecto>.supabase.co/auth/v1/callback` (en el proyecto por defecto actual: `https://oqqfxpgazlqicbnitpwh.supabase.co/auth/v1/callback`).
+2. En **Supabase Dashboard → Authentication → Providers → Google**, habilitá el proveedor con ese **Client ID** y **Client Secret** (nunca guardes el Client Secret en el frontend ni en `.env`).
+3. En **Supabase Dashboard → Authentication → URL Configuration**, agregá `http://localhost:5173`, `http://localhost:4173` y tu dominio final en **Redirect URLs**.
 
 `npm test` ejecuta las pruebas de reglas y sincronización con datos simulados y las políticas SQL en PostgreSQL local mediante PGlite. No crea usuarios ni escribe en la base remota.
 

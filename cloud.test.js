@@ -66,6 +66,7 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
 })
 
 import {clearAccountDrafts,spaceStore,upcoming} from './src/utils/sync.js'
+import {authProviderLabel,displayAccountName,googleOAuthOptions,readOAuthCallbackError} from './src/utils/auth.js'
 import {backup,readMonth,saveMonth} from './src/utils/planner.js'
 
 function fixture() {
@@ -183,4 +184,38 @@ test('clearAccountDrafts elimina borradores y último espacio solo de la cuenta 
     assert.equal(entries.has('cloud-draft:b:sp1'), true)
     assert.equal(entries.has('planner_last_space:b'), true)
     assert.equal(entries.has('planner-2026-12'), true)
+})
+
+test('googleOAuthOptions configura PKCE con selector de cuenta y redirectTo seguro', () => {
+    assert.deepEqual(googleOAuthOptions('https://app.ejemplo.com'), {
+        provider: 'google',
+        options: {
+            redirectTo: 'https://app.ejemplo.com',
+            queryParams: { prompt: 'select_account' },
+        },
+    })
+})
+
+test('readOAuthCallbackError interpreta cancelación, errores OAuth y callbacks exitosos', () => {
+    assert.equal(readOAuthCallbackError('?error=access_denied'), 'Se canceló el inicio de sesión con Google.')
+    assert.match(readOAuthCallbackError('', '#error=server_error&error_description=boom'), /No se pudo completar el ingreso con Google/)
+    assert.equal(readOAuthCallbackError('?code=pkce-code-123'), '')
+    assert.equal(readOAuthCallbackError('', ''), '')
+})
+
+test('authProviderLabel y displayAccountName distinguen cuentas Google y correo', () => {
+    const googleUser = {
+        email: 'ana@gmail.com',
+        app_metadata: { provider: 'google', providers: ['google'] },
+        user_metadata: { full_name: 'Ana Gómez' },
+    }
+    const emailUser = {
+        email: 'luis@ejemplo.com',
+        app_metadata: { provider: 'email', providers: ['email'] },
+        user_metadata: {},
+    }
+    assert.equal(authProviderLabel(googleUser), 'Google')
+    assert.equal(displayAccountName(googleUser), 'Ana Gómez')
+    assert.equal(authProviderLabel(emailUser), 'Correo')
+    assert.equal(displayAccountName(emailUser), 'luis@ejemplo.com')
 })

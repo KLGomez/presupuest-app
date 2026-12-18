@@ -21,6 +21,7 @@ Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supaba
 
 ### 1.2 Sesión, sincronización y privacidad en cliente
 - **Aislamiento de borradores:** `spaceStore` (`src/utils/sync.js`) aísla cambios no sincronizados bajo `cloud-draft:<userId>:<spaceId>` y valida el tope de `4 MB` (`MAX_PAYLOAD_BYTES`) antes de enviar.
+- **Flujo OAuth PKCE y manejo de secretos:** [`src/utils/supabase.js`](../src/utils/supabase.js) fuerza `flowType: 'pkce'` para el inicio de sesión/registro con Google (`signInWithOAuth`). El `Client Secret` de Google OAuth debe cargarse únicamente en el panel de **Supabase Auth → Providers → Google** y nunca en el frontend ni en `.env`. Además, la UI utiliza un ícono SVG inline propio sin cargar avatares externos de terceros para mantener intacta la política `img-src 'self'`.
 - **Controles de sesión en [`Account.jsx`](../src/components/Account.jsx):**
   - **Salir de este espacio:** disponible para integrantes en espacios familiares compartidos.
   - **Limpiar borradores en este equipo (`clearAccountDrafts`):** borra `cloud-draft:<uid>:*` y `planner_last_space:<uid>` sin afectar los datos locales de otras cuentas ni `planner-YYYY-MM`.
@@ -44,6 +45,7 @@ Configuradas tanto para **Cloudflare Pages / Netlify** ([`public/_headers`](../p
 2. **Restringir URLs en Supabase Auth → URL Configuration:**
    - Configurar **Site URL** con el dominio productivo definitivo (HTTPS).
    - Limitar **Redirect URLs** únicamente a los orígenes exactos de producción y desarrollo local (evitar comodines abiertos `*`).
+   - Si habilitás Google OAuth, verificar en Google Cloud Console que el URI de callback sea exclusivamente `https://<tu-proyecto>.supabase.co/auth/v1/callback`.
 3. **Protección contra bots y abuso en Supabase Auth:**
    - Habilitar **CAPTCHA** (Cloudflare Turnstile o hCaptcha) en registro, inicio de sesión y recuperación de contraseña.
    - Revisar y ajustar **Rate Limits** de correo electrónico y autenticación.
