@@ -3,7 +3,15 @@ import {createClient} from '@supabase/supabase-js'
 // These two client identifiers are public. Access is enforced by database policies.
 export const supabase = createClient(
     import.meta.env.VITE_SUPABASE_URL || 'https://oqqfxpgazlqicbnitpwh.supabase.co',
-    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_U71HAJ3HqX4oA2zV_kk-eQ_DivrytzP'
+    import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_U71HAJ3HqX4oA2zV_kk-eQ_DivrytzP',
+    {
+        auth: {
+            flowType: 'pkce',
+            detectSessionInUrl: true,
+            persistSession: true,
+            autoRefreshToken: true,
+        },
+    }
 )
 
 const spaces = () => supabase.from('planner_spaces')
