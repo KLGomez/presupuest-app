@@ -1,7 +1,7 @@
 import {UserRound} from 'lucide-react'
 import {useEffect, useState, useRef} from 'react'
 import {api,supabase} from '../utils/supabase'
-import {spaceStore} from '../utils/sync'
+import {clearAccountDrafts,spaceStore} from '../utils/sync'
 import {backup} from '../utils/planner'
 
 const button = 'text-indigo-700 dark:text-indigo-300 underline py-2 px-1 font-semibold'
@@ -239,11 +239,31 @@ export default function Account({children}) {
                                     setActive(null)
                                 }
                             }}>Volver a datos locales</button>}
+                            {row?.kind==='family' && row.owner_id!==uid && db && <button className={button} onClick={()=>run(async()=>{
+                                if (!window.confirm('¿Dejar de participar en este espacio familiar? Podrás volver solo si el titular te invita de nuevo.')) return
+                                await api.leave(row.id)
+                                clearLastSpace(uid)
+                                setActive(null)
+                                await reload()
+                                return 'Saliste del espacio familiar.'
+                            })}>Salir de este espacio</button>}
+                            <button className={button} onClick={()=>run(async()=>{
+                                if (db?.dirty && !window.confirm('Hay cambios pendientes. Se perderán si limpiás los borradores locales. ¿Continuar?')) return
+                                if (!db?.dirty && !window.confirm('¿Eliminar los borradores y preferencias de nube de tu cuenta en este navegador?')) return
+                                clearAccountDrafts(localStorage, uid)
+                                if (db) setActive(null)
+                                return 'Se eliminaron los borradores de tu cuenta en este navegador.'
+                            })}>Limpiar borradores en este equipo</button>
                             <button className={button} onClick={()=>run(async()=>{
                                 if (db?.dirty && !window.confirm('Hay cambios pendientes. El borrador quedará en este dispositivo. ¿Cerrar sesión?')) return
                                 const {error} = await supabase.auth.signOut({scope:'local'})
                                 if (error) throw error
                             })}>Cerrar sesión</button>
+                            <button className={button} onClick={()=>run(async()=>{
+                                if (!window.confirm('Se cerrará la sesión en este navegador y se revocarán tus sesiones activas en otros dispositivos. ¿Continuar?')) return
+                                const {error} = await supabase.auth.signOut({scope:'global'})
+                                if (error) throw error
+                            })}>Cerrar en todos los dispositivos</button>
                         </div>
                         {row?.owner_id===uid && db && <Owner key={row.id} row={row} db={db} run={run} reload={reload}/>}
                     </>}
