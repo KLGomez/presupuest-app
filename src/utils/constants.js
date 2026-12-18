@@ -17,3 +17,21 @@ export const EXPENSE_TYPES = [
   { id: 'savings', label: 'Ahorro', color: 'var(--color-type-savings)' },
   { id: 'debt', label: 'Deuda', color: 'var(--color-type-debt)' },
 ];
+
+export const PAYMENT_METHODS = [
+  { id: 'cash', label: 'Efectivo' },
+  { id: 'transfer', label: 'Transferencia' },
+  { id: 'qr', label: 'QR / Billetera virtual' },
+  { id: 'debit', label: 'Tarjeta de débito' },
+  { id: 'credit', label: 'Tarjeta de crédito' },
+  { id: 'auto_debit', label: 'Débito automático' },
+  { id: 'other', label: 'Otro' },
+];
+
+export function paymentMethodLabel(entry) {
+  if (entry?.card) return entry.card;
+  if (entry?.paymentMethod) {
+    return PAYMENT_METHODS.find(m => m.id === entry.paymentMethod)?.label || entry.paymentMethod;
+  }
+  return '';
+}

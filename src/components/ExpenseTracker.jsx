@@ -1,7 +1,7 @@
 import { defaultDate, lastDate } from '../utils/planner';
 import { useState, useRef } from 'react';
 import { usePlanner } from '../context/PlannerContext';
-import { EXPENSE_TYPES } from '../utils/constants';
+import { EXPENSE_TYPES, PAYMENT_METHODS, paymentMethodLabel } from '../utils/constants';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { Trash2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -13,6 +13,7 @@ const ExpenseTracker = ({ onClose }) => {
     const initial = {
         amount: bill?.amount ?? '',
         description: bill?.service ?? '',
+        paymentMethod: bill?.paymentMethod || (bill?.card ? 'credit' : ''),
         card: bill?.card || '', goalId: '',
         categoryId: bill?.categoryId || (bill && categories.some(c => c.id === 'other') ? 'other' : categories[0].id),
         type: bill?.type || EXPENSE_TYPES[0].id,
@@ -35,8 +36,11 @@ const ExpenseTracker = ({ onClose }) => {
 
     const handleSubmit = (e) => {
         e.preventDefault();
+        const paymentMethod = formData.paymentMethod || '';
         const fields = {
             ...formData,
+            paymentMethod,
+            card: paymentMethod === 'credit' ? (formData.card || '') : '',
             amount: Number(formData.amount),
             description: formData.description.trim(),
             goalId: formData.type === 'savings' ? formData.goalId : '',
@@ -135,15 +139,35 @@ const ExpenseTracker = ({ onClose }) => {
 
                 <div className="space-y-3 font-sans text-sm">
                     <label className="block">Medio de pago
-                        <select className="planner-input w-full" value={formData.card || ''} onChange={e => {
-                            setFormData({...formData,card:e.target.value});
-                            if (!e.target.value && mode === 'installments') setMode('once');
+                        <select className="planner-input w-full" value={formData.paymentMethod || ''} onChange={e => {
+                            const nextMethod = e.target.value;
+                            if (nextMethod !== 'credit') {
+                                setFormData({...formData, paymentMethod: nextMethod, card: ''});
+                                if (mode === 'installments') setMode('once');
+                            } else {
+                                const autoCard = !formData.card && cards.length === 1 ? cards[0] : formData.card;
+                                setFormData({...formData, paymentMethod: 'credit', card: autoCard || ''});
+                            }
                         }}>
-                            <option value="">Sin tarjeta de crédito</option>
-                            {[...new Set([...cards,formData.card].filter(Boolean))].map(card => <option key={card}>{card}</option>)}
+                            <option value="">Sin especificar</option>
+                            {PAYMENT_METHODS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
                         </select>
                     </label>
-                    {!cards.length && <p>Agregá una tarjeta en Plan para usar cuotas.</p>}
+                    {formData.paymentMethod === 'credit' && (
+                        (cards.length > 0 || formData.card) ? (
+                            <label className="block">Tarjeta de crédito
+                                <select className="planner-input w-full" value={formData.card || ''} onChange={e => {
+                                    setFormData({...formData, card: e.target.value});
+                                    if (!e.target.value && mode === 'installments') setMode('once');
+                                }}>
+                                    <option value="">Sin tarjeta específica</option>
+                                    {[...new Set([...cards, formData.card].filter(Boolean))].map(card => <option key={card}>{card}</option>)}
+                                </select>
+                            </label>
+                        ) : (
+                            <p className="text-xs opacity-80">Agregá el alias de tu tarjeta en Plan para llevar su resumen y dividir en cuotas.</p>
+                        )
+                    )}
                     {formData.type === 'savings' && mode === 'once' && <label className="block">Meta del mes
                         <select className="planner-input w-full" value={formData.goalId || ''} onChange={e => setFormData({...formData, goalId:e.target.value})}>
                             <option value="">Sin meta</option>
@@ -191,6 +215,7 @@ const ExpenseTracker = ({ onClose }) => {
                         filteredExpenses.map((expense, i) => {
                             const cat = getCategory(expense.categoryId);
                             const expType = EXPENSE_TYPES.find(t => t.id === expense.type);
+                            const methodLabel = paymentMethodLabel(expense);
                             return (
                                 <motion.div
                                     key={expense.id}
@@ -209,10 +234,10 @@ const ExpenseTracker = ({ onClose }) => {
                                         </div>
                                         <div className="min-w-0">
                                             <p className="font-sans font-bold text-base text-slate-700 dark:text-slate-100 truncate">
-                                                {[expense.description, expense.card, expense.sequence].filter(Boolean).join(' · ')}
+                                                {[expense.description, expense.sequence].filter(Boolean).join(' · ')}
                                             </p>
                                             <p className="text-[10px] text-slate-400 dark:text-slate-400 font-sans font-bold uppercase tracking-wide">
-                                                {cat.name} • {expType?.label} • {formatDate(expense.date)}{expense.addedBy ? ` • ${expense.addedBy}` : ''}
+                                                {cat.name} • {expType?.label} • {formatDate(expense.date)}{methodLabel ? ` • ${methodLabel}` : ''}{expense.addedBy ? ` • ${expense.addedBy}` : ''}
                                             </p>
                                         </div>
                                     </div>
@@ -224,7 +249,7 @@ const ExpenseTracker = ({ onClose }) => {
                                             setFeedback('');
                                             setEditing(expense.id);
                                             setMode('once');
-                                            setFormData({...initial,...expense});
+                                            setFormData({...initial, ...expense, paymentMethod: expense.paymentMethod || (expense.card ? 'credit' : '')});
                                             formRef.current.scrollIntoView({block:'start'});
                                         }}>Editar</button>}
                                         <button
