@@ -164,7 +164,8 @@ test('addedBy se preserva al registrar, editar y restaurar movimientos', () => {
     assert.equal(readMonth(dest,'2026-12').data.expenses[0].addedBy, 'Ana')
 })
 
-import {annualReport,summarize} from './src/utils/reports.js'
+import {annualReport,reportTables,summarize} from './src/utils/reports.js'
+import {paymentMethodLabel} from './src/utils/constants.js'
 import {excelBytes,pdfBytes} from './src/utils/exportReports.js'
 
 test('El informe distingue ahorro, pagos, meses ausentes y errores', () => {
@@ -225,4 +226,43 @@ import {formatCurrency} from './src/utils/formatters.js'
 test('Los centavos conservan siempre dos cifras y los pesos enteros quedan compactos',()=>{
     assert.match(formatCurrency(42599.9),/42\.599,90$/)
     assert.match(formatCurrency(1200000),/1\.200\.000$/)
+})
+
+test('paymentMethod se valida, persiste y se exporta bajo Medio de pago', () => {
+    assert.equal(paymentMethodLabel({ card: 'Visa' }), 'Visa')
+    assert.equal(paymentMethodLabel({ paymentMethod: 'credit', card: 'Master' }), 'Master')
+    assert.equal(paymentMethodLabel({ paymentMethod: 'transfer' }), 'Transferencia')
+    assert.equal(paymentMethodLabel({ paymentMethod: 'qr' }), 'QR / Billetera virtual')
+    assert.equal(paymentMethodLabel({ paymentMethod: 'cash' }), 'Efectivo')
+    assert.equal(paymentMethodLabel({}), '')
+
+    assert.throws(() => schedule({ ...purchase, paymentMethod: 'credit', card: '' }, 'installments', 2))
+
+    const db = memory()
+    const start = readMonth(db, '2026-12')
+    const saved = saveMonth(db, start, register(start.data, {
+        amount: 2500, description: 'Almuerzo', date: '2026-12-10',
+        categoryId: 'food', type: 'need', paymentMethod: 'transfer', card: '',
+    }))
+    assert.equal(saved.data.expenses[0].paymentMethod, 'transfer')
+    const edited = editExpense(saved.data, saved.data.expenses[0].id, {
+        ...saved.data.expenses[0], paymentMethod: 'qr', card: '',
+    })
+    assert.equal(edited.expenses[0].paymentMethod, 'qr')
+    saveMonth(db, saved, edited)
+
+    const scheduled = saveSchedule(db, readMonth(db, '2026-12'), {
+        amount: 5000, description: 'Gimnasio', date: '2026-12-15',
+        categoryId: 'health', type: 'need', paymentMethod: 'auto_debit', card: '',
+    }, 'monthly', 2)
+    assert.equal(scheduled.data.expenses.find(e => e.description === 'Gimnasio').paymentMethod, 'auto_debit')
+    assert.equal(readMonth(db, '2027-01').data.maturities[0].paymentMethod, 'auto_debit')
+
+    const dest = memory()
+    restore(dest, backup(db))
+    const report = annualReport(dest, '2026-12', [{ id: 'food', name: 'Comida' }, { id: 'health', name: 'Salud' }])
+    const movTable = reportTables(report).find(t => t.name === 'Movimientos')
+    assert.equal(movTable.headers[5], 'Medio de pago')
+    assert.ok(movTable.rows.some(r => r[2] === 'Almuerzo' && r[5] === 'QR / Billetera virtual'))
+    assert.ok(movTable.rows.some(r => r[2] === 'Gimnasio' && r[5] === 'Débito automático'))
 })
