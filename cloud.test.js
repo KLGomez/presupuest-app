@@ -123,3 +123,20 @@ test('Los avisos cruzan el cambio de año sin incluir pagos ni fechas lejanas',(
     ]})}
     assert.deepEqual(upcoming(db,new Date(2026,11,31)).map(m=>m.date),['2027-01-01'])
 })
+
+test('Rechaza sincronizar borradores que superan 4 MB sin llamar a api.update', async () => {
+    const {storage,api,remote} = fixture()
+    const db = spaceStore(storage,'a',remote)
+    let called = false
+    let status = ''
+    db.subscribe(s => { status = s })
+    const snapshot = readMonth(db,'2027-03')
+    const bigDescription = 'x'.repeat(250000)
+    const expenses = Array.from({length:17}, (_,i) => ({
+        id:'e'+i, amount:10, date:'2027-03-01', categoryId:'food', type:'need', description:bigDescription
+    }))
+    saveMonth(db, snapshot, {...snapshot.data, expenses})
+    await db.sync({...api, async update(...args){ called = true; return api.update(...args) }})
+    assert.equal(called, false)
+    assert.match(status, /4 MB/)
+})

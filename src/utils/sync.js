@@ -1,5 +1,7 @@
 import {restore} from './planner.js'
 
+export const MAX_PAYLOAD_BYTES = 4_000_000
+
 export function validateCopy(copy) {
     if (copy?.version === 1 && copy.entries && Object.getPrototypeOf(copy.entries) === Object.prototype &&
         !Object.keys(copy.entries).length) return
@@ -76,6 +78,9 @@ export function spaceStore(storage, userId, initial) {
                 if (!raw) return changed('Sincronizado')
                 const sent = payload
                 validateCopy(sent)
+                if (new TextEncoder().encode(JSON.stringify(sent)).length > MAX_PAYLOAD_BYTES) {
+                    return changed('Límite de 4 MB superado. Descargá una copia JSON y liberá meses antiguos.')
+                }
                 const saved = await api.update(initial.id,revision,{payload:sent})
                 if (closed) return
                 if (!saved) return changed('Conflicto')

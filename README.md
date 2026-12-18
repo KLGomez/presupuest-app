@@ -33,12 +33,15 @@ Esta app te da un lugar centralizado para registrar, clasificar y anticipar todo
 
 ## 🛠️ Tecnologías utilizadas
 
-- ⚛️ **React 19** — UI declarativa con hooks y Context API
-- 🎨 **Tailwind CSS v4** — Estilos utilitarios sin CSS customizado
+- ⚛️ **React 19 + Vite 7** — UI declarativa con hooks, Context API y PWA instalable (`vite-plugin-pwa`)
+- 🎨 **Tailwind CSS v4 + `shell.css`** — Diseño responsive con modo claro/oscuro y tokens propios
 - 🎬 **Framer Motion** — Animaciones fluidas y transiciones
 - 🔊 **Web Audio API** — Efectos de sonido generados en el navegador
 - 🗓️ **Lucide React** — Íconos limpios y consistentes
-- 💾 **localStorage** — Modo local por mes y borradores de sincronización
+- ☁️ **Supabase (Auth + PostgreSQL RLS)** — Espacios personales/familiares, historial de versiones y sincronización optimista
+- 📄 **ExcelJS y jsPDF** — Generación local de reportes anuales en `.xlsx` y `.pdf`
+- 🧪 **Node Test Runner + PGlite** — Pruebas unitarias de reglas, sincronización y políticas SQL locales
+- 💾 **localStorage** — Modo local por mes y borradores aislados por cuenta y espacio
 
 ---
 
@@ -81,22 +84,38 @@ La aplicación estará disponible en `http://localhost:5173`
 ## 📁 Estructura del proyecto
 
 ```
-src/
-├── components/
-│   ├── Calendar.jsx        # Calendario de vencimientos
-│   ├── Dashboard.jsx       # Vista principal del tablero
-│   ├── BudgetPlanner.jsx   # Planificación por categorías
-│   ├── ExpenseTracker.jsx  # Formulario y lista de gastos
-│   ├── Almanac.jsx         # Widget compacto de vencimientos
-│   ├── Header.jsx          # Cabecera con navegación de meses
-│   └── ui/
-│       └── NoteCard.jsx    # Tarjeta estilo cuaderno
-├── context/
-│   ├── PlannerContext.jsx  # Estado global y persistencia
-│   └── SoundContext.jsx    # Control de audio
-└── utils/
-    ├── constants.js        # Categorías y tipos de gasto
-    └── formatters.js       # Formateo de moneda
+├── src/
+│   ├── components/
+│   │   ├── Account.jsx       # Cuenta Supabase y selector de espacios
+│   │   ├── Almanac.jsx       # Widget compacto de vencimientos
+│   │   ├── Backup.jsx        # Exportación e importación de copias JSON
+│   │   ├── BottomNav.jsx     # Barra de navegación inferior móvil
+│   │   ├── BudgetPlanner.jsx # Planificación por categorías e ingresos
+│   │   ├── Calendar.jsx      # Calendario de vencimientos
+│   │   ├── Dashboard.jsx     # Vista principal del tablero
+│   │   ├── ExpenseTracker.jsx# Formulario y lista de gastos/cuotas
+│   │   ├── Header.jsx        # Cabecera con navegación de meses y herramientas
+│   │   ├── MonthlyTools.jsx  # Otros ingresos, metas, tarjetas y categorías
+│   │   ├── Reminders.jsx     # Avisos de vencimientos próximos
+│   │   ├── Reports.jsx       # Informes anuales y comparativas
+│   │   └── ui/
+│   │       └── NoteCard.jsx  # Contenedor visual de tarjetas
+│   ├── context/
+│   │   ├── PlannerContext.jsx# Estado global y persistencia
+│   │   ├── SoundContext.jsx  # Control de audio
+│   │   └── ThemeContext.jsx  # Modo claro/oscuro
+│   ├── utils/
+│   │   ├── constants.js      # Categorías y tipos de gasto
+│   │   ├── exportReports.js  # Exportación local a Excel y PDF
+│   │   ├── formatters.js     # Formateo de moneda y fechas
+│   │   ├── planner.js        # Validación, balances, series y respaldos
+│   │   ├── reports.js        # Resúmenes anuales y proyección de cierre
+│   │   ├── supabase.js       # Cliente y API de Supabase
+│   │   └── sync.js           # Almacén de borradores, conflictos y avisos
+│   └── shell.css             # Sistema visual Horizon y responsive
+├── supabase/migrations/      # Esquema SQL, triggers y políticas RLS
+├── planner.test.js           # Pruebas de reglas, informes y exportación
+└── cloud.test.js             # Pruebas de sincronización y políticas SQL (PGlite)
 ```
 
 ---
@@ -111,9 +130,10 @@ src/
 - [x] Conversión de vencimientos a gastos reales
 - [x] Persistencia mensual automática
 - [x] Diseño responsive
-- [ ] Exportación a CSV/PDF
+- [x] Exportación a Excel y PDF
+- [x] Modo oscuro
+- [x] PWA offline y sincronización opcional en Supabase
 - [ ] Soporte multi-moneda
-- [ ] Modo oscuro
 
 ---
 
@@ -156,7 +176,7 @@ La pestaña **Informes** usa el año del mes activo. Seleccioná una barra para 
 
 ## Cuenta y espacios de Supabase
 
-La aplicación abre los datos del dispositivo por defecto. El registro por correo y contraseña está en **Ingresar a la nube**, dentro del ícono de perfil de la esquina superior derecha. Confirmá el correo si se solicita, ingresá y creá un espacio personal o familiar. Después de recargar elegí de nuevo el espacio desde **Cuenta y espacios**. Abrir un espacio requiere conexión.
+La aplicación abre los datos del dispositivo por defecto. El registro por correo y contraseña está en **Ingresar a la nube**, dentro del ícono de perfil de la esquina superior derecha (también incluye recuperación de contraseña). Confirmá el correo si se solicita, ingresá y creá un espacio personal o familiar. La app recuerda el último espacio abierto al recargar cuando hay sesión activa, y podés volver a **Datos locales** en cualquier momento. Abrir o sincronizar un espacio requiere conexión.
 
 - **Migración inicial.** Desde el mismo navegador y origen de tus datos, abrí tu espacio personal vacío y elegí **Copiar mis datos locales a la nube**. El original se conserva y evoluciona por separado. Para migrar desde otra dirección, exportá el JSON desde el sitio anterior y restauralo en el espacio elegido.
 - **Familia.** El titular agrega o quita integrantes por ID de cuenta. Confirmá el ID con la persona antes de otorgar acceso. Cada cuenta puede tener un espacio propio de cada tipo y participar en varios espacios compartidos. Se admiten hasta 12 integrantes adicionales por familia. Todos pueden leer y editar el presupuesto familiar. Solo el titular administra integrantes y restaura versiones históricas.
@@ -167,7 +187,7 @@ La aplicación abre los datos del dispositivo por defecto. El registro por corre
 
 ### Configuración de infraestructura
 
-La migración de PostgreSQL está en `supabase/migrations`. Ya se aplicó en el proyecto conectado. El cliente incluye la URL pública y la clave publicable y permite sustituir ambas mediante `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` en `.env.local`. Nunca uses una clave secreta en el frontend.
+La migración de PostgreSQL está en `supabase/migrations`. Ya se aplicó en el proyecto conectado. El cliente incluye la URL pública y la clave publicable y permite sustituir ambas mediante `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` en `.env.local` (podés usar `.env.example` como plantilla). Nunca uses una clave secreta en el frontend.
 
 Antes de publicar el frontend, configurá en Supabase Auth la URL del sitio y las redirecciones autorizadas para el dominio definitivo y los orígenes de desarrollo. El registro solicita volver al origen actual. Verificá la confirmación de correo y el inicio de sesión en el dominio elegido.
 

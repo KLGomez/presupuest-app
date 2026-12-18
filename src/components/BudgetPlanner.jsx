@@ -1,8 +1,81 @@
+import { useState } from 'react';
 import MonthlyTools from './MonthlyTools';
 import { balances, totals } from '../utils/planner';
 import { usePlanner } from '../context/PlannerContext';
 import { formatCurrency } from '../utils/formatters';
 import { useSound } from '../context/SoundContext';
+
+function CurrencyField({
+    value,
+    onCommit,
+    allowEmpty = true,
+    ariaLabel,
+    className = '',
+    symbolClassName = '',
+    wrapperClassName = '',
+    onFocusSound,
+}) {
+    const [draft, setDraft] = useState(null);
+    const [invalid, setInvalid] = useState(false);
+    const displayed = draft !== null ? draft : (value ?? '');
+
+    const commitDraft = () => {
+        if (draft === null) return;
+        const trimmed = draft.trim();
+        if (trimmed === '') {
+            if (allowEmpty) {
+                if (value !== '' && value !== undefined) onCommit('');
+            } else if (Number(value || 0) !== 0) {
+                onCommit(0);
+            }
+            setDraft(null);
+            setInvalid(false);
+            return;
+        }
+        const parsed = Number(trimmed);
+        if (!Number.isFinite(parsed) || parsed < 0) {
+            setInvalid(true);
+            setDraft(null);
+            return;
+        }
+        if (parsed !== Number(value ?? NaN)) {
+            onCommit(parsed);
+        }
+        setDraft(null);
+        setInvalid(false);
+    };
+
+    return (
+        <div className={`input-currency-wrapper ${wrapperClassName}`}>
+            <span className={`input-currency-symbol font-sans font-bold ${symbolClassName}`}>$</span>
+            <input
+                type="number"
+                aria-label={ariaLabel}
+                aria-invalid={invalid || undefined}
+                value={displayed}
+                onFocus={() => {
+                    onFocusSound?.();
+                    setInvalid(false);
+                    setDraft(value === '' || value == null ? '' : String(value));
+                }}
+                onChange={(e) => {
+                    setDraft(e.target.value);
+                    setInvalid(false);
+                }}
+                onBlur={commitDraft}
+                onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                        e.currentTarget.blur();
+                    }
+                }}
+                placeholder="0"
+                className={`input-currency ${className} ${invalid ? 'border-red-500 dark:border-red-500' : ''}`}
+                min="0"
+                step="0.01"
+            />
+        </div>
+    );
+}
 
 const BudgetPlanner = () => {
     const { data, updateIncome, categories, updateBudget, copyPrevious } = usePlanner();
@@ -22,19 +95,16 @@ const BudgetPlanner = () => {
                 <label className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide mb-2">
                     Ingreso principal del mes
                 </label>
-                <div className="input-currency-wrapper max-w-[200px]">
-                    <span className="input-currency-symbol font-sans font-bold text-lg">$</span>
-                    <input
-                        type="number"
-                        aria-label="Ingreso principal"
-                        value={data.income || ''}
-                        onChange={(e) => updateIncome(e.target.value)}
-                        onFocus={playClick}
-                        placeholder="0"
-                        className="input-currency text-xl min-h-[44px] py-1"
-                        min="0" step="0.01"
-                    />
-                </div>
+                <CurrencyField
+                    ariaLabel="Ingreso principal"
+                    value={data.income || ''}
+                    allowEmpty={false}
+                    onCommit={updateIncome}
+                    onFocusSound={playClick}
+                    wrapperClassName="max-w-[200px]"
+                    symbolClassName="text-lg"
+                    className="text-xl min-h-[44px] py-1"
+                />
             </div>
 
             <MonthlyTools />
@@ -71,19 +141,16 @@ const BudgetPlanner = () => {
                         <label className="flex-1 text-base font-sans font-bold text-slate-700 dark:text-slate-200 truncate">
                             {cat.name}
                         </label>
-                        <div className="input-currency-wrapper max-w-[120px]">
-                            <span className="input-currency-symbol font-sans font-bold text-sm">$</span>
-                            <input
-                                type="number"
-                                aria-label={"Presupuesto de " + cat.name}
-                                value={data.budgets[cat.id] ?? ''}
-                                onChange={(e) => updateBudget(cat.id, e.target.value)}
-                                onFocus={playClick}
-                                placeholder="0"
-                                className="input-currency text-right text-base min-h-[44px] py-1"
-                                min="0" step="0.01"
-                            />
-                        </div>
+                        <CurrencyField
+                            ariaLabel={"Presupuesto de " + cat.name}
+                            value={data.budgets[cat.id] ?? ''}
+                            allowEmpty={true}
+                            onCommit={(val) => updateBudget(cat.id, val)}
+                            onFocusSound={playClick}
+                            wrapperClassName="max-w-[120px]"
+                            symbolClassName="text-sm"
+                            className="text-right text-base min-h-[44px] py-1"
+                        />
                     </div>
                 ))}
             </div>

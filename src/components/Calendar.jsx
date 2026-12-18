@@ -16,7 +16,7 @@ const TYPE_COLORS = {
 
 const Calendar = () => {
     const {
-        selectedMonth, calendarDay,
+        selectedMonth, calendarDay, setCalendarDay,
         data,
         addMaturity,
         reopenMaturity,
@@ -26,7 +26,8 @@ const Calendar = () => {
     } = usePlanner();
     const { playClick, playScribble } = useSound();
 
-    const [selectedDay, setSelectedDay] = useState(calendarDay);
+    const selectedDay = calendarDay;
+    const setSelectedDay = setCalendarDay;
 
     // ── Calendar grid calculation ──────────────────────────────────────────
     const [year, month] = selectedMonth.split('-').map(Number);
@@ -81,11 +82,13 @@ const Calendar = () => {
 
     const handleSaveMaturity = (e) => {
         e.preventDefault();
-        if (!formData.service || !formData.amount) return;
+        const service = formData.service.trim();
+        const amount = Number(formData.amount);
+        if (!service || !Number.isFinite(amount) || amount <= 0) return;
 
         if (addMaturity({
-            ...formData, service: formData.service.trim(),
-            amount: Number(formData.amount),
+            ...formData, service,
+            amount,
             date: selectedMonth + '-' + String(selectedDay).padStart(2, '0'),
         })) {
             playScribble();
@@ -310,6 +313,7 @@ const Calendar = () => {
                                     <p className="text-[11px] font-bold uppercase tracking-widest text-teal-800 dark:text-teal-300 mb-1">Nuevo vencimiento</p>
 
                                     <input
+                                        required
                                         className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 font-semibold text-base text-slate-700 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-500 focus:outline-none min-h-[40px] py-1"
                                         placeholder="Nombre del servicio (ej: Luz)"
                                         value={formData.service}
@@ -319,6 +323,7 @@ const Calendar = () => {
 
                                     <div className="grid grid-cols-2 gap-2">
                                         <input
+                                            required
                                             type="number"
                                             className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 font-bold text-slate-700 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-500 focus:outline-none text-base min-h-[40px] py-1 tabular-nums"
                                             placeholder="$0.00"

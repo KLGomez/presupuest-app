@@ -7,6 +7,17 @@ import {backup} from '../utils/planner'
 const button = 'text-indigo-700 dark:text-indigo-300 underline py-2 px-1 font-semibold'
 const primary = 'bg-indigo-600 text-white rounded-xl px-4 py-2 font-semibold'
 const label = row => row.kind === 'personal' ? 'Personal' : 'Familia · ' + row.id.slice(0,8)
+const lastSpaceKey = id => 'planner_last_space:' + id
+
+function readLastSpace(id) {
+    try { return localStorage.getItem(lastSpaceKey(id)) } catch { return null }
+}
+function writeLastSpace(id, spaceId) {
+    try { localStorage.setItem(lastSpaceKey(id), spaceId) } catch { /* Almacenamiento opcional */ }
+}
+function clearLastSpace(id) {
+    try { localStorage.removeItem(lastSpaceKey(id)) } catch { /* Almacenamiento opcional */ }
+}
 
 function Login({run}) {
     return <form className="flex flex-wrap gap-2" onSubmit={event=>{
@@ -25,6 +36,18 @@ function Login({run}) {
         <input required className="planner-input" minLength={8} name="password" type="password" autoComplete="current-password" placeholder="Contraseña (8 o más)" aria-label="Contraseña"/>
         <button className={primary}>Ingresar</button>
         <button className={button} value="signup">Crear cuenta</button>
+        <button type="button" className={button} onClick={event=>{
+            const email = event.currentTarget.form?.elements.email?.value.trim()
+            if (!email) {
+                run(async()=>'Ingresá tu correo arriba para restablecer la contraseña.')
+                return
+            }
+            run(async()=>{
+                const {error} = await supabase.auth.resetPasswordForEmail(email, {redirectTo:window.location.origin})
+                if (error) return 'No se pudo enviar el correo de recuperación. Intentá más tarde.'
+                return 'Si el correo está registrado, enviamos un enlace para restablecer la contraseña.'
+            })
+        }}>¿Olvidaste tu contraseña?</button>
     </form>
 }
 
@@ -76,12 +99,14 @@ function Owner({row,db,run,reload}) {
 
 export default function Account({children}) {
     const generation = useRef(0)
+    const autoOpenedUid = useRef(null)
     const [user,setUser] = useState(null)
     const [spaces,setSpaces] = useState([])
     const [active,setActive] = useState(null)
     const [status,setStatus] = useState('')
     const [message,setMessage] = useState('')
     const [busy,setBusy] = useState(false)
+    const [recovering,setRecovering] = useState(false)
     const uid = user?.id
     const current = active?.uid === uid ? active : null
     const db = current?.db
@@ -94,16 +119,38 @@ export default function Account({children}) {
         finally { setBusy(false) }
     }
     useEffect(()=>{
-        const {data} = supabase.auth.onAuthStateChange((_,session)=>{
+        const {data} = supabase.auth.onAuthStateChange((event,session)=>{
             setUser(session?.user || null)
-            if (!session) {setActive(null);setSpaces([])}
+            if (event === 'PASSWORD_RECOVERY') setRecovering(true)
+            if (!session) {
+                autoOpenedUid.current = null
+                setActive(null)
+                setSpaces([])
+                setRecovering(false)
+            }
         })
         return ()=>data.subscription.unsubscribe()
     },[])
     useEffect(()=>{
         if (!uid) return
         let valid = true
-        api.list().then(list=>{if (valid) setSpaces(list)}).catch(()=>{if (valid) setMessage('No se pudo cargar la lista de espacios.')})
+        api.list().then(async list=>{
+            if (!valid) return
+            setSpaces(list)
+            if (autoOpenedUid.current === uid) return
+            autoOpenedUid.current = uid
+            const savedId = readLastSpace(uid)
+            if (!savedId || !list.some(s=>s.id === savedId)) return
+            try {
+                const full = await api.read(savedId)
+                if (!valid || !full) return
+                const store = spaceStore(localStorage,uid,full)
+                setActive({uid,id:full.id,db:store,key:++generation.current})
+                setStatus('Conectando…')
+            } catch {
+                if (valid) setMessage('No se pudo reabrir tu último espacio. Elegilo manualmente.')
+            }
+        }).catch(()=>{if (valid) setMessage('No se pudo cargar la lista de espacios.')})
         return ()=>{valid=false}
     },[uid])
     useEffect(()=>{
@@ -113,6 +160,7 @@ export default function Account({children}) {
         const unsubscribe = db.subscribe(value=>{
             setStatus(value)
             if (value === 'Sin acceso') {
+                clearLastSpace(uid)
                 setActive(null)
                 setSpaces([])
                 setMessage('El espacio ya no está disponible.')
@@ -133,7 +181,7 @@ export default function Account({children}) {
             window.removeEventListener('online',sync)
             window.removeEventListener('focus',sync)
         }
-    },[db])
+    },[db,uid])
     async function reload(){setSpaces(await api.list())}
     function open(space) {
         run(async()=>{
@@ -141,21 +189,43 @@ export default function Account({children}) {
             const full = typeof space === 'string' ? await api.create(space) : await api.read(space.id)
             if (!full) return 'Espacio no disponible.'
             const store = spaceStore(localStorage,uid,full)
+            writeLastSpace(uid,full.id)
             await reload()
             setActive({uid,id:full.id,db:store,key:++generation.current})
             setStatus('Conectando…')
         })
     }
+    const badge = db ? (row?.kind === 'family' ? 'Familia' : 'Personal') : (user ? 'Local' : '')
     const account = <details className="tool-menu account">
         <summary aria-label="Cuenta y espacios" title={status || 'Cuenta y espacios'}>
-            <UserRound/>{db && <i className={status==='Sincronizado'?'ok':''}/>}
+            <UserRound/>{badge && <span className="account-badge">{badge}</span>}{db && <i className={status==='Sincronizado'?'ok':''}/>}
         </summary>
         <div className="tool-body">
             <h3>{user ? 'Cuenta y espacios' : 'Ingresar a la nube'}</h3>
             <p>{db ? (row ? label(row) : 'Nube') + ' · ' + status : 'Los datos actuales están en este dispositivo.'}</p>
                 <fieldset disabled={busy} className="space-y-2 py-3 min-w-0">
                     {!user ? <Login run={run}/> : <>
-                        <p className="break-all">{user.email} · Mi ID de cuenta · {uid}</p>
+                        {recovering && <form className="flex flex-wrap gap-2 pb-2" onSubmit={event=>{
+                            event.preventDefault()
+                            const password = new FormData(event.currentTarget).get('newPassword')
+                            run(async()=>{
+                                const {error} = await supabase.auth.updateUser({password})
+                                if (error) return 'No se pudo actualizar la contraseña.'
+                                setRecovering(false)
+                                return 'Contraseña actualizada.'
+                            })
+                        }}>
+                            <input required className="planner-input grow" minLength={8} name="newPassword" type="password" autoComplete="new-password" placeholder="Nueva contraseña (8 o más)" aria-label="Nueva contraseña"/>
+                            <button className={primary}>Guardar clave</button>
+                        </form>}
+                        <p className="break-all">
+                            {user.email} · Mi ID de cuenta · {uid}{' '}
+                            <button type="button" className={button} onClick={()=>run(async()=>{
+                                if (!navigator.clipboard?.writeText) return 'Tu navegador no permite copiar automáticamente.'
+                                await navigator.clipboard.writeText(uid)
+                                return 'ID de cuenta copiado.'
+                            })}>Copiar ID</button>
+                        </p>
                         <p>Elegí un espacio. Los datos locales solo se copian si lo pedís.</p>
                         <div className="flex flex-wrap gap-2">
                             <button className={button} onClick={()=>run(reload)}>Actualizar lista</button>
@@ -163,7 +233,12 @@ export default function Account({children}) {
                             {['personal','family'].filter(kind=>!spaces.some(s=>s.owner_id===uid && s.kind===kind)).map(kind=>
                                 <button key={kind} className={primary} onClick={()=>open(kind)}>Crear espacio {kind==='personal'?'personal':'familiar'}</button>)}
                             {db && <button className={button} onClick={()=>db.sync(api)}>Sincronizar ahora</button>}
-                            {db && <button className={button} onClick={()=>{if (!db.dirty || window.confirm('Los cambios pendientes se enviarán al volver a abrir el espacio. ¿Continuar?')) setActive(null)}}>Volver a datos locales</button>}
+                            {db && <button className={button} onClick={()=>{
+                                if (!db.dirty || window.confirm('Los cambios pendientes se enviarán al volver a abrir el espacio. ¿Continuar?')) {
+                                    clearLastSpace(uid)
+                                    setActive(null)
+                                }
+                            }}>Volver a datos locales</button>}
                             <button className={button} onClick={()=>run(async()=>{
                                 if (db?.dirty && !window.confirm('Hay cambios pendientes. El borrador quedará en este dispositivo. ¿Cerrar sesión?')) return
                                 const {error} = await supabase.auth.signOut({scope:'local'})

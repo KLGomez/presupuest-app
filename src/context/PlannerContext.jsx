@@ -88,7 +88,7 @@ export const PlannerProvider = ({ children, db }) => {
         editExpense: (id, fields) => commit(data => editExpense(data,id,fields)),
         selectedMonth, setSelectedMonth, categories:snapshot.categories, blocked:snapshot.blocked,
         data:{...snapshot.data, filterType}, setFilterType,
-        activeTab, setActiveTab, calendarDay, expenseToPrefill, setExpenseToPrefill,
+        activeTab, setActiveTab, calendarDay, setCalendarDay, expenseToPrefill, setExpenseToPrefill,
         updateIncome: amount => commit(data => ({...data, income:Number(amount)})),
         updateBudget: (id, amount) => commit(data => ({
             ...data, budgets:amount === '' ? Object.fromEntries(Object.entries(data.budgets).filter(([key]) => key !== id))

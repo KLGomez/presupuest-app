@@ -29,7 +29,7 @@ export const ThemeProvider = ({ children }) => {
     // Update browser theme-color meta tag
     const metaThemeColor = document.querySelector('meta[name="theme-color"]');
     if (metaThemeColor) {
-      metaThemeColor.setAttribute('content', isDark ? '#090d16' : '#fbfaf5');
+      metaThemeColor.setAttribute('content', isDark ? '#0b121b' : '#f5f7f9');
     }
   }, [theme, isDark]);
 
