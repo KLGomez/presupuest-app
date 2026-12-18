@@ -124,7 +124,7 @@ const PlannerLayout = ({account}) => {
 
         <footer className="mt-10 py-4 text-center text-slate-400 dark:text-slate-500 font-hand text-xs sm:text-sm">
           <Backup />
-          <p>Planner de Gastos Mensuales • {new Date().getFullYear()}</p>
+          <p>PresupuestApp • {new Date().getFullYear()}</p>
         </footer>
       </div>
     </div>

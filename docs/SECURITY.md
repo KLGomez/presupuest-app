@@ -1,4 +1,4 @@
-# Seguridad y Privacidad — `presupuest-app`
+# Seguridad y Privacidad — PresupuestApp (`presupuest-app`)
 
 Este documento detalla los controles de seguridad implementados en la aplicación, las verificaciones obligatorias antes de publicar en producción y las limitaciones de privacidad conocidas.
 

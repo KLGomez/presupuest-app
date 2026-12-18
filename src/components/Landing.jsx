@@ -82,7 +82,7 @@ export default function Landing({ authForm, busy, message, authError, onDismissE
             <span>
               <Wallet size={20} aria-hidden="true" />
             </span>
-            Planner
+            PresupuestApp
           </div>
 
           <div className="landing-nav-actions">
@@ -204,7 +204,7 @@ export default function Landing({ authForm, busy, message, authError, onDismissE
       </main>
 
       <footer className="wrap landing-footer">
-        <p>Planner de Gastos Mensuales · {year}</p>
+        <p>PresupuestApp · {year}</p>
         <p>
           En equipos compartidos cerrá sesión al terminar. Podés exportar copias en JSON, Excel o PDF en cualquier momento.
         </p>

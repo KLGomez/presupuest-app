@@ -1,4 +1,4 @@
-# 📒 Planner de Gastos Mensuales
+# 📒 PresupuestApp
 
 > Organizá tus finanzas personales con estilo — un tablero visual e intuitivo para el control mensual de gastos.
 
@@ -6,7 +6,7 @@
 
 ## 📌 ¿Qué es esta aplicación?
 
-**Planner de Gastos Mensuales** reúne el saldo disponible, los vencimientos y el presupuesto por categoría en un resumen adaptable a escritorio y celular. Tocá una fecha para agregar un vencimiento, el ícono del ojo para ocultar el saldo o el mes para cambiar de período.
+**PresupuestApp** reúne el saldo disponible, los vencimientos y el presupuesto por categoría en un resumen adaptable a escritorio y celular. Tocá una fecha para agregar un vencimiento, el ícono del ojo para ocultar el saldo o el mes para cambiar de período.
 
 **Problema que resuelve:**
 - ¿No sabés a dónde se va tu dinero cada mes?
@@ -194,7 +194,7 @@ Antes de publicar el frontend, configurá en Supabase Auth la URL del sitio y la
 Para habilitar **Continuar con Google**:
 1. En **Google Cloud Console → APIs y servicios → Credenciales**, creá un **ID de cliente de OAuth 2.0 (Aplicación web)** y agregá como URI de redireccionamiento autorizado `https://<tu-proyecto>.supabase.co/auth/v1/callback` (en el proyecto por defecto actual: `https://oqqfxpgazlqicbnitpwh.supabase.co/auth/v1/callback`).
 2. En **Supabase Dashboard → Authentication → Providers → Google**, habilitá el proveedor con ese **Client ID** y **Client Secret** (nunca guardes el Client Secret en el frontend ni en `.env`).
-3. En **Supabase Dashboard → Authentication → URL Configuration**, agregá `http://localhost:5173`, `http://localhost:4173` y tu dominio final en **Redirect URLs**.
+3. En **Supabase Dashboard → Authentication → URL Configuration**, agregá `https://planner-presupuest-app.vercel.app`, `https://planner-presupuest-app.vercel.app/**`, `http://localhost:5173` y `http://localhost:4173` en **Redirect URLs** (con **Site URL** apuntando a `https://planner-presupuest-app.vercel.app` en producción).
 
 `npm test` ejecuta las pruebas de reglas y sincronización con datos simulados y las políticas SQL en PostgreSQL local mediante PGlite. No crea usuarios ni escribe en la base remota.
 

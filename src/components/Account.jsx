@@ -353,7 +353,7 @@ export default function Account({children}) {
     </details>
     if (!authReady) {
         return <div className="shell min-h-dvh grid place-items-center p-6">
-            <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">Cargando Planner…</p>
+            <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">Cargando PresupuestApp…</p>
         </div>
     }
     if (!user && !guestLocal) {
