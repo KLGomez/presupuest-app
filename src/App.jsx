@@ -1,3 +1,6 @@
+import Account from './components/Account';
+import Reports from './components/Reports';
+import Backup from './components/Backup';
 import { useState, useEffect } from 'react';
 import { PlannerProvider, usePlanner } from './context/PlannerContext';
 import { SoundProvider, useSound } from './context/SoundContext';
@@ -9,8 +12,8 @@ import BottomNav from './components/BottomNav';
 import { X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 
-const PlannerLayout = () => {
-  const { activeTab, expenseToPrefill } = usePlanner();
+const PlannerLayout = ({account}) => {
+  const { activeTab, expenseToPrefill, setExpenseToPrefill, selectedMonth, blocked } = usePlanner();
   const { playClick } = useSound();
   const [showExpensePanel, setShowExpensePanel] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
@@ -21,13 +24,33 @@ const PlannerLayout = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Auto-open expense panel when a maturity is converted to a real expense
+  const closePanel = () => {
+    setShowExpensePanel(false);
+    setExpenseToPrefill(null);
+  };
+
   useEffect(() => {
-    if (expenseToPrefill) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setShowExpensePanel(true);
+    const closeMenus = event => {
+      document.querySelectorAll('.tool-menu[open]').forEach(menu=>{
+        if (event.key === 'Escape' || !menu.contains(event.target)) menu.open=false
+      })
     }
-  }, [expenseToPrefill]);
+    const key = event => {
+      if (event.key === 'Escape') {
+        closeMenus(event)
+        setShowExpensePanel(false)
+        setExpenseToPrefill(null)
+      }
+    }
+    document.addEventListener('click',closeMenus)
+    document.addEventListener('keydown',key)
+    return ()=>{
+      document.removeEventListener('click',closeMenus)
+      document.removeEventListener('keydown',key)
+    }
+  },[setExpenseToPrefill])
+
+  useEffect(()=>{window.scrollTo(0,0)},[activeTab])
 
   const panelVariants = {
     hidden: isMobile ? { y: '100%', opacity: 0.8 } : { x: '100%', opacity: 0.8 },
@@ -36,13 +59,11 @@ const PlannerLayout = () => {
   };
 
   return (
-    <div className="min-h-screen bg-grid-notebook text-slate-800 dark:text-slate-100 transition-colors">
-      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-safe pt-4 sm:pt-6 lg:pt-8 pb-24 md:pb-12 space-y-6 lg:space-y-8">
-        <Header onOpenNewExpense={() => setShowExpensePanel(true)} />
-
-        {/* Main Content */}
+    <div className="shell">
+      <Header account={account} onOpenNewExpense={() => setShowExpensePanel(true)} />
+      <div className="wrap pb-28 md:pb-10">
         <main className="w-full">
-          <Dashboard activeSection={activeTab} />
+          {blocked ? <p role="alert">No se pudieron leer los datos. Se bloqueó la edición para proteger el original. Revisá el almacenamiento o restaurá una copia.</p> : activeTab === 'reports' ? <Reports key={selectedMonth} /> : <Dashboard onOpenNewExpense={() => setShowExpensePanel(true)} key={selectedMonth} activeSection={activeTab} />}
         </main>
 
         {/* Mobile Bottom Navigation Bar */}
@@ -50,7 +71,7 @@ const PlannerLayout = () => {
 
         {/* Expense Panel: Responsive Bottom Sheet (Mobile) / Side Drawer (Desktop) */}
         <AnimatePresence>
-          {showExpensePanel && (
+          {(showExpensePanel || expenseToPrefill) && (
             <>
               {/* Backdrop */}
               <motion.div
@@ -58,16 +79,17 @@ const PlannerLayout = () => {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 transition-opacity"
-                onClick={() => setShowExpensePanel(false)}
+                onClick={closePanel}
               />
               {/* Panel */}
               <motion.div
+                role="dialog" aria-modal="true" aria-label="Movimientos"
                 variants={panelVariants}
                 initial="hidden"
                 animate="visible"
                 exit="exit"
                 transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-                className={`fixed z-50 bg-[#fdfbf7] dark:bg-slate-900 shadow-2xl overflow-y-auto overscroll-contain transition-colors ${
+                className={`fixed z-50 bg-slate-50 dark:bg-slate-900 shadow-2xl overflow-y-auto overscroll-contain transition-colors ${
                   isMobile
                     ? 'inset-x-0 bottom-0 max-h-[88vh] rounded-t-3xl border-t border-slate-200 dark:border-slate-800 safe-bottom-nav'
                     : 'top-0 right-0 h-full w-full max-w-lg border-l border-slate-200 dark:border-slate-800'
@@ -75,7 +97,7 @@ const PlannerLayout = () => {
               >
                 {/* Drag Handle Indicator on Mobile */}
                 {isMobile && (
-                  <div className="pt-3 pb-1 flex justify-center sticky top-0 bg-[#fdfbf7] dark:bg-slate-900 z-10 transition-colors">
+                  <div className="pt-3 pb-1 flex justify-center sticky top-0 bg-slate-50 dark:bg-slate-900 z-10 transition-colors">
                     <div className="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full" />
                   </div>
                 )}
@@ -83,24 +105,25 @@ const PlannerLayout = () => {
                 <div className="p-4 sm:p-6">
                   <div className="flex items-center justify-between mb-4 sm:mb-6">
                     <h2 className="text-xl sm:text-2xl font-bold font-hand text-slate-700 dark:text-slate-100">
-                      📂 Registro de Gastos
+                      Movimientos
                     </h2>
                     <button
-                      onClick={() => { playClick(); setShowExpensePanel(false); }}
+                      onClick={() => { playClick(); closePanel(); }}
                       className="touch-target rounded-full text-slate-400 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                       aria-label="Cerrar panel"
                     >
                       <X size={20} />
                     </button>
                   </div>
-                  <ExpenseTracker onClose={() => setShowExpensePanel(false)} />
+                  {blocked ? <p>Edición bloqueada</p> : <ExpenseTracker onClose={closePanel} />}
                 </div>
               </motion.div>
             </>
           )}
         </AnimatePresence>
 
-        <footer className="py-4 text-center text-slate-400 dark:text-slate-500 font-hand text-xs sm:text-sm">
+        <footer className="mt-10 py-4 text-center text-slate-400 dark:text-slate-500 font-hand text-xs sm:text-sm">
+          <Backup />
           <p>Planner de Gastos Mensuales • {new Date().getFullYear()}</p>
         </footer>
       </div>
@@ -112,9 +135,11 @@ function App() {
   return (
     <ThemeProvider>
       <SoundProvider>
-        <PlannerProvider>
-          <PlannerLayout />
-        </PlannerProvider>
+        <Account>{(db, key, account) => (
+          <PlannerProvider db={db} key={key}>
+            <PlannerLayout account={account} />
+          </PlannerProvider>
+        )}</Account>
       </SoundProvider>
     </ThemeProvider>
   );

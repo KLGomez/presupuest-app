@@ -1,4 +1,4 @@
-import { LayoutDashboard, FileText, Calendar, Plus } from 'lucide-react';
+import { LayoutDashboard, FileText, Calendar, ChartColumn, Plus } from 'lucide-react';
 import { usePlanner } from '../context/PlannerContext';
 import { useSound } from '../context/SoundContext';
 
@@ -34,7 +34,7 @@ const BottomNav = ({ onOpenNewExpense }) => {
           <div className={`p-1 rounded-full ${activeTab === 'dashboard' ? 'bg-indigo-50 dark:bg-indigo-950/60' : ''}`}>
             <LayoutDashboard size={20} />
           </div>
-          <span className="text-[11px] font-hand font-bold tracking-tight">Tablero</span>
+          <span className="text-[11px] font-hand font-bold tracking-tight">Resumen</span>
         </button>
 
         {/* Plan */}
@@ -77,6 +77,20 @@ const BottomNav = ({ onOpenNewExpense }) => {
             <Calendar size={20} />
           </div>
           <span className="text-[11px] font-hand font-bold tracking-tight">Calendario</span>
+        </button>
+        {/* Informes */}
+        <button
+          onClick={() => handleTabChange('reports')}
+          className={`flex flex-col items-center justify-center flex-1 min-h-[48px] py-1 rounded-xl transition-all ${
+            activeTab === 'reports'
+              ? 'text-indigo-600 dark:text-indigo-400 font-bold'
+              : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300'
+          }`}
+        >
+          <div className={`p-1 rounded-full ${activeTab === 'reports' ? 'bg-indigo-50 dark:bg-indigo-950/60' : ''}`}>
+            <ChartColumn size={20} />
+          </div>
+          <span className="text-[11px] font-hand font-bold tracking-tight">Informes</span>
         </button>
       </div>
     </nav>

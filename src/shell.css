@@ -1,0 +1,168 @@
+:root {
+  --canvas:#f5f7f9; --panel:#fff; --ink:#162432; --muted:#617182; --line:#e4eaee;
+  --accent:#087965; --wash:#dff6ef; --font-hand:var(--font-sans);
+}
+.dark {
+  --canvas:#0b121b; --panel:#131e2b; --ink:#f2f6fc; --muted:#a2b1c4; --line:#273445;
+  --accent:#68dfbf; --wash:#1b3d3d;
+}
+body,.shell {background:var(--canvas);color:var(--ink);font-size:14px;font-weight:500}
+.shell {min-height:100dvh;font-variant-numeric:tabular-nums}
+.wrap {width:min(1176px,92%);margin-inline:auto}
+button:focus-visible,summary:focus-visible,.month-picker label:focus-within {outline:3px solid #43baaa;outline-offset:2px}
+button:disabled {cursor:default}
+button:active:not(:disabled){transform:scale(.98)}
+.mast {background:var(--panel);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
+.mast-inner,.brand,.mast nav,.mast nav button,.tools,.page-heading,.month-picker,.month-picker label,.add-expense,.panel-head,.subtle,.balance-label,.balance-stats>div>div,.forecast,.category-row,.category-info,.day-key,.day-key span,.legend button,.movement {display:flex;align-items:center}
+.mast-inner,.panel-head,.category-info {justify-content:space-between;gap:12px}
+.mast-inner {height:74px}
+.brand {font-size:23px;font-weight:800;letter-spacing:-1px;gap:10px}
+.brand span,.tools>button,.tools summary,.month-picker button,.category-icon,.balance-label button {display:grid;place-items:center}
+.brand span {background:#137e70;color:white;width:37px;height:37px;border-radius:12px}
+.mast nav {gap:4px}
+.mast nav button,.tools>button,.tools summary {color:var(--muted);height:40px;border-radius:11px}
+.mast nav button {gap:8px;font-size:14px;padding-inline:15px;font-weight:700}
+.mast nav button[aria-current],.mast nav button:hover,.tools>button:hover,.tools summary:hover,.account summary,.days button:hover span,.legend button:hover,.legend button[aria-pressed=true] {color:var(--accent);background:var(--wash)}
+.tools>button,.tools summary {width:40px;cursor:pointer}
+.tools svg {width:19px;height:19px}
+.tools summary {position:relative;border-radius:50%;list-style:none}
+.tools summary::-webkit-details-marker {display:none}
+.tool-menu {position:relative}
+.tools summary i,.days i,.day-key i,.legend i {display:inline-block;border-radius:50%;background:#f9a35e;width:7px;height:7px}
+.tools summary i {position:absolute;top:6px;right:5px}
+i.ok {background:#28bb91}
+.account {margin-left:10px}
+.tool-body {position:absolute;z-index:49;right:0;top:50px;background:var(--panel);border:1px solid var(--line);padding:20px;border-radius:18px;width:min(400px,92vw);box-shadow:0 16px 60px #0002;max-height:72dvh;overflow:auto;user-select:text}
+.tool-body h3,.panel h2 {font-size:18px;letter-spacing:-.45px;line-height:1.3;font-weight:800}
+.tool-body input {width:100%}
+.page-heading {gap:16px;padding-block:32px 24px}
+.page-heading h1 {font-size:clamp(24px,2.5vw,32px);letter-spacing:-1.1px;font-weight:800;flex:1}
+.month-picker,.add-expense {height:44px;border-radius:12px;gap:7px;font-weight:700}
+.month-picker {background:var(--panel);border:1px solid var(--line);font-size:14px}
+.month-picker label {position:relative;gap:9px;text-transform:capitalize;justify-content:center;min-width:145px}
+.month-picker input {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.month-picker button {height:100%;width:38px;color:var(--muted)}
+.add-expense {background:#087965;color:white;padding-inline:18px;box-shadow:0 3px 8px #00685a18}
+.dark .add-expense {background:#63dfbd;color:#092d2b}
+.add-expense:hover {filter:brightness(1.09)}
+.overview {display:grid;grid-template-columns:minmax(0,1.62fr) minmax(330px,1fr);gap:22px}
+.panel,.balance {border-radius:22px;min-width:0;padding:24px}
+.panel {background:var(--panel);border:1px solid var(--line);box-shadow:0 3px 9px #0a1a2604}
+.balance {display:flex;flex-direction:column;justify-content:space-between;gap:26px;min-height:320px;background:#103b40 url('/horizon.svg') right center/100% 100% no-repeat;color:#fff;padding:32px}
+.balance-label {font-size:15px;gap:7px;color:#def5ed;font-weight:600}
+.balance-label button {width:36px;height:36px}
+.balance strong {font-size:clamp(34px,4vw,52px);letter-spacing:-1.8px;line-height:1.2;display:block;overflow-wrap:anywhere;text-shadow:0 2px 10px #15283655}
+.forecast {gap:4px;font-size:13px;color:#dcfff4;margin-top:12px;font-weight:700;background:#032c3559;border:1px solid #ffffff33;border-radius:24px;padding:7px 11px}
+.balance-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#0b333cc9;backdrop-filter:blur(13px);border:1px solid #ffffff2b;border-radius:16px;padding:18px 0}
+.balance-stats>div {padding-inline:clamp(12px,2vw,26px);overflow-wrap:anywhere}
+.balance-stats>div+div {border-left:1px solid #ffffff30}
+.balance-stats>div>div {gap:6px;font-size:13px;color:#d6e7ed;font-weight:600;margin-bottom:4px}
+.balance-stats svg {color:#73e8c1}
+.balance-stats>div:nth-child(2) svg {color:#ffac93}
+.balance-stats>div:last-child svg {color:#c5b6ff}
+.balance-stats b {font-size:clamp(15px,1.6vw,21px);font-weight:800}
+.subtle {color:var(--accent);font-size:13px;font-weight:800;gap:4px;flex-shrink:0;min-height:30px}
+.subtle:hover {text-decoration:underline}
+.almanac,.distribution {display:flex;flex-direction:column;justify-content:space-between}
+.days {display:grid;grid-template-columns:repeat(7,1fr);gap:3px 0;margin:14px 0;text-align:center}
+.days small,.hint,.category-info small,.day-key,.movement small,.type-ring small,.legend span {color:var(--muted);font-size:13px}
+.days small {margin-bottom:6px}
+.days button span {width:30px;height:30px;position:relative;border-radius:50%;display:inline-grid;place-items:center;font-weight:700;font-size:13px}
+.days button[aria-current] span {background:var(--accent);color:var(--panel)}
+.days i {position:absolute;bottom:0;width:5px;height:5px}
+.day-key {border-top:1px solid var(--line);gap:22px;padding-top:12px}
+.day-key span {gap:6px;font-size:12px}
+.hint {margin-top:5px}
+.category-row {gap:13px;margin:20px 0}
+.category-icon {color:color-mix(in srgb,var(--tone),#111827 28%);background:color-mix(in srgb,var(--tone) 16%,transparent);width:42px;height:42px;border-radius:13px;flex-shrink:0}
+.dark .category-icon {color:var(--tone)}
+.category-info {flex-wrap:wrap;gap:2px 6px}
+.category-info b,.movement b {overflow-wrap:anywhere}
+.category-info span {font-size:13px;font-weight:700}
+.category-info small {font-weight:500}
+.over {color:#ee655e}
+.track {border-radius:8px;height:6px;background:var(--line);margin-top:8px}
+.track span {display:block;height:100%;border-radius:8px}
+.expand {width:100%;border-top:1px solid var(--line);justify-content:center;padding-top:14px}
+.type-ring {width:178px;aspect-ratio:1;border-radius:50%;margin:18px auto;display:grid;place-items:center}
+.type-ring>div {display:grid;align-content:center;text-align:center;width:80%;aspect-ratio:1;border-radius:50%;background:var(--panel);overflow-wrap:anywhere}
+.type-ring b {font-size:18px;letter-spacing:-.4px}
+.legend {display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
+.legend button {font-size:13px;gap:6px;padding:6px;border-radius:8px;font-weight:700}
+.legend span {margin-left:auto}
+.movements {grid-column:1/-1}
+.movement {gap:14px;padding-block:12px}
+.movement div {display:grid;flex:1;min-width:0}
+.movements .expand {margin-top:14px}
+.shell :is(.bg-indigo-600,.bg-indigo-500) {background-color:#087965}
+.shell :is(.text-indigo-600,.text-indigo-700,.text-indigo-400,.text-indigo-300) {color:var(--accent)}
+.shell :is(.bg-indigo-50,.bg-indigo-100) {background-color:var(--wash)}
+.shell .shadow-md {box-shadow:none}
+.shell .tape-top {display:none}
+.shell input,.shell select,.shell textarea {min-width:0}
+.shell footer {color:var(--muted)}
+@media(max-width:1000px){
+  .mast nav button {padding-inline:8px;font-size:13px}
+  .mast nav svg {display:none}
+  .overview {gap:15px;grid-template-columns:minmax(0,1.35fr) minmax(310px,1fr)}
+  .panel,.balance {padding:19px}
+  .balance {background-size:cover;background-position:65% center}
+  .balance-stats>div {padding-inline:9px}
+}
+@media(max-width:767px){
+  .mast-inner {height:62px}
+  .brand {font-size:20px;gap:7px}
+  .brand span {width:32px;height:32px}
+  .mast nav,.add-expense {display:none}
+  .account {margin-left:2px}
+  .tool-menu {position:static}
+  .tool-body {top:calc(60px + env(safe-area-inset-top));right:4vw}
+  .page-heading {padding-block:18px 14px;flex-wrap:wrap;gap:10px}
+  .page-heading h1 {font-size:22px;flex:auto}
+  .month-picker {gap:0;font-size:12px;height:40px}
+  .month-picker label {min-width:110px}
+  .month-picker label svg {display:none}
+  .month-picker button {width:32px}
+  .overview {grid-template-columns:minmax(0,1fr)}
+  .panel,.balance {border-radius:18px;padding:17px}
+  .balance {min-height:248px;background-position:70% center;background-image:linear-gradient(90deg,#103c41bf,transparent),url('/horizon.svg')}
+  .balance-stats {padding-block:12px}
+  .balance-stats>div>div {font-size:11px;gap:3px}
+  .balance-stats b {font-size:13px}
+  .balance-stats svg {width:14px}
+  .forecast {font-size:12px;margin-top:8px}
+  .days button span {height:36px;width:36px}
+  .panel h2 {font-size:16px}
+  .legend {gap:3px}
+  .shell nav.fixed button {min-width:0}
+  .movements .panel-head {flex-wrap:wrap}
+}
+@media(max-width:410px){
+  .page-heading h1 {font-size:20px}
+  .page-heading {gap:7px}
+  .tools>button,.tools summary {width:34px}
+  .balance {padding:14px}
+  .balance-stats>div {padding-inline:6px}
+  .balance-stats b {font-size:12px}
+  .category-info small {font-size:11px}
+}
+
+.shell main>div.overview>div.grid {align-content:start}
+.shell .font-hand {font-family:var(--font-sans)}
+.shell .dark\:bg-slate-900\/90 {border-color:var(--line)}
+.dark .shell .dark\:bg-slate-900\/90 {background:var(--panel)}
+.shell .tool-body input {border:1px solid var(--line);background:var(--canvas)}
+.shell .movement small {display:block}
+.shell .category-info small {white-space:nowrap}
+.shell .planner-input {font-size:14px}
+.shell .balance-stats b {letter-spacing:-.35px}
+@media(max-width:370px){
+  .page-heading {justify-content:space-between}
+  .page-heading h1 {font-size:18px;letter-spacing:-.7px}
+  .month-picker label {min-width:98px}
+  .month-picker button {width:30px}
+  .balance strong {font-size:29px}
+}
+@media(prefers-reduced-motion:reduce){
+  .shell * {transition:none!important;animation:none!important}
+}

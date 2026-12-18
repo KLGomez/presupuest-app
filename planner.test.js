@@ -1,0 +1,215 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { register, removeExpense, defaultDate, totals, readMonth, saveMonth, restore, backup } from './src/utils/planner.js'
+
+const bill = {id:'a', amount:100, date:'2026-11-15', service:'Luz', type:'need', status:'pending'}
+const month = {monthKey:'2026-11', income:200, budgets:{food:120}, expenses:[], maturities:[bill]}
+const payment = {amount:100, date:bill.date, maturityId:'a', categoryId:'other', description:'Luz', type:'need'}
+
+test('Confirmar una sola vez y revertir al eliminar', () => {
+    const result = register(month, payment)
+    assert.equal(month.maturities[0].status, 'pending')
+    assert.equal(result.expenses.length, 1)
+    assert.equal(result.maturities[0].status, 'paid')
+    assert.equal(result.maturities[0].expenseId, result.expenses[0].id)
+    assert.throws(() => register(result, payment))
+    assert.deepEqual(removeExpense(result, result.expenses[0].id), month)
+})
+
+test('Fechas locales y límites del mes', () => {
+    const now = new Date(2026, 11, 31, 23)
+    assert.equal(defaultDate('2026-12', now), '2026-12-31')
+    assert.equal(defaultDate('2026-11', now), '2026-11-01')
+    for (const date of ['2026-12-01','2026-11-31','']) {
+        assert.throws(() => register(month, {...payment, date}))
+    }
+})
+
+test('Los filtros no alteran el saldo y se respetan centavos', () => {
+    assert.deepEqual(totals({...month, filterType:'want', expenses:[{amount:0.1},{amount:0.2}]}),
+        {totalExpensesAll:0.3,totalBudgeted:120,difference:119.7})
+})
+
+function memory() {
+    const values = new Map()
+    return {get length(){return values.size}, key:i=>[...values.keys()][i],
+        getItem:k=>values.get(k) ?? null, setItem:(k,v)=>values.set(k,v), removeItem:k=>values.delete(k)}
+}
+const key = 'planner-2026-11'
+
+test('Lectura dañada y escritura obsoleta conservan el original', () => {
+    const db = memory()
+    const snapshot = readMonth(db, month.monthKey)
+    db.setItem(key,'{')
+    assert.throws(() => readMonth(db, month.monthKey))
+    assert.throws(() => saveMonth(db, snapshot, month))
+    assert.equal(db.getItem(key),'{')
+})
+
+test('Respaldo selectivo, validación y restauración', () => {
+    const db = memory()
+    db.setItem('externo','privado')
+    saveMonth(db, readMonth(db, month.monthKey), month)
+    const copy = JSON.parse(JSON.stringify(backup(db)))
+    assert.equal(JSON.stringify(copy).includes('privado'),false)
+    const dest = memory()
+    restore(dest, copy)
+    assert.equal(readMonth(dest,month.monthKey).data.income,200)
+    assert.throws(() => restore(dest,{...copy,entries:{[key]:{expenses:'x'}}}))
+    assert.equal(dest.getItem(key),db.getItem(key))
+})
+
+test('Si falla la segunda escritura se recupera la primera', () => {
+    const db = memory()
+    db.setItem(key, 'original')
+    const write = db.setItem
+    db.setItem = (k,v) => {
+        if (k !== key) throw new Error('Sin espacio')
+        write(k,v)
+    }
+    assert.throws(() => restore(db, {version:1, entries:{
+        [key]:month, 'planner-2026-12':{...month,monthKey:'2026-12',maturities:[]}
+    }}), /Sin espacio/)
+    assert.equal(db.getItem(key), 'original')
+})
+
+test('Rechaza vínculos rotos y claves ajenas al planner', () => {
+    const db = memory()
+    const broken = {...month,expenses:[{...payment,id:'b'}]}
+    for (const entries of [{[key]:broken},{externo:month}]) {
+        assert.throws(() => restore(db, {version:1, entries}))
+    }
+    assert.equal(db.length,0)
+})
+
+test('Un mes antiguo conserva gastos desfasados sin reescribirlos', () => {
+    const db = memory()
+    const raw = JSON.stringify({income:10,budgets:{},expenses:[{...payment,id:'old',maturityId:undefined,date:'2026-12-01'}]})
+    db.setItem(key,raw)
+    assert.equal(readMonth(db,month.monthKey).data.expenses[0].date,'2026-12-01')
+    assert.equal(db.getItem(key),raw)
+})
+
+import { balances, schedule, saveSchedule, copyBudgets, editExpense, sumAmounts } from './src/utils/planner.js'
+
+const purchase = {description:'Compra', date:'2026-12-31', type:'need', amount:100, categoryId:'food', card:'Demo'}
+
+test('Cuotas exactas, cruce de año y fin de mes', () => {
+    const rows = schedule(purchase,'installments',4)
+    assert.deepEqual(rows.map(r => r.date), ['2026-12-31','2027-01-31','2027-02-28','2027-03-31'])
+    const thirds = schedule(purchase,'installments',3)
+    assert.deepEqual(thirds.map(r => r.amount),[33.34,33.33,33.33])
+    assert.equal(sumAmounts(thirds),100)
+    assert.throws(() => schedule({...purchase,card:''},'installments',2))
+    assert.throws(() => schedule(purchase,'monthly',61))
+})
+
+test('Repeticiones conservan el importe y no duplican pagos', () => {
+    const db = memory()
+    const first = saveSchedule(db,readMonth(db,'2026-12'),purchase,'monthly',3)
+    assert.equal(balances(first.data).available,-100)
+    const jan = readMonth(db,'2027-01').data
+    assert.deepEqual(balances(jan), {income:0, available:0, pending:100, projected:-100})
+    const paid = register(jan,{...purchase, date:jan.maturities[0].date, maturityId:jan.maturities[0].id})
+    assert.deepEqual(balances(paid), {income:0, available:-100, pending:0, projected:-100})
+    const edited = editExpense(paid, paid.expenses[0].id, {...paid.expenses[0],amount:95})
+    assert.equal(edited.maturities[0].expenseId,edited.expenses[0].id)
+    assert.equal(balances(edited).available,-95)
+    assert.throws(() => editExpense(edited,edited.expenses[0].id,purchase))
+})
+
+test('No escribe una serie parcial si hay un mes dañado', () => {
+    const db = memory()
+    db.setItem('planner-2027-02','{')
+    assert.throws(() => saveSchedule(db,readMonth(db,'2026-12'),purchase,'monthly',3))
+    assert.equal(db.length,1)
+})
+
+test('Copiar el mes anterior conserva los valores propios incluso en enero', () => {
+    const db = memory()
+    db.setItem('planner-2026-12',JSON.stringify({income:100,budgets:{food:30,home:40,other:50},expenses:[]}))
+    const current = {...readMonth(db,'2027-01').data,budgets:{food:0,home:12}}
+    const result = copyBudgets(db,current)
+    assert.deepEqual(result.budgets,{food:0,home:12,other:50})
+    assert.equal(result.income,0)
+})
+
+test('Ingresos, metas, tarjetas y categorías sobreviven un respaldo', () => {
+    const db = memory()
+    const start = readMonth(db,'2026-12')
+    const data = {...start.data,income:100,incomes:[{id:'i',name:'Extra',amount:30}],
+        goals:[{id:'g',name:'Viaje',amount:500}]}
+    db.setItem('planner-cards','["Demo"]')
+    db.setItem('planner-categories','[{"name":"Viaje","color":"#abcdef","id":"food"}]')
+    saveMonth(db,start,register(data,{...purchase,type:'savings',goalId:'g'}))
+    const dest = memory()
+    restore(dest,backup(db))
+    assert.deepEqual(backup(dest),backup(db))
+    const saved = readMonth(dest,'2026-12').data
+    assert.equal(balances(saved).available,30)
+    assert.equal(saved.expenses[0].goalId,saved.goals[0].id)
+    assert.throws(() => saveMonth(dest,readMonth(dest,'2026-12'),{...saved,goals:[]}))
+})
+
+import {annualReport,summarize} from './src/utils/reports.js'
+import {excelBytes,pdfBytes} from './src/utils/exportReports.js'
+
+test('El informe distingue ahorro, pagos, meses ausentes y errores', () => {
+    const db = memory()
+    db.setItem(key,JSON.stringify({...month,expenses:[
+        {...payment,maturityId:undefined,id:'1',type:'savings',amount:35},
+        {...payment,maturityId:undefined,id:'2',amount:15}
+    ]}))
+    db.setItem('planner-2026-12','{')
+    const report = annualReport(db,'2026-11',[])
+    assert.equal(report.previous.state,'Sin datos')
+    assert.equal(report.months[11].state,'Error de lectura')
+    assert.equal(report.recorded.length,1)
+    assert.deepEqual(report.total,{income:200, spending:15,savings:35,available:150,pending:100,budget:120})
+    assert.equal(report.distribution[0].share,1)
+    assert.equal(report.movements.length,2)
+})
+
+test('Enero compara con diciembre y excluye el año anterior del total', () => {
+    const db = memory()
+    db.setItem('planner-2025-12', JSON.stringify({income:100, expenses:[], budgets:{}}))
+    const report = annualReport(db,'2026-01',[])
+    assert.equal(report.previous.income,100)
+    assert.equal(report.total.income,0)
+})
+
+test('La proyección usa solo gastos variables ya transcurridos', () => {
+    const data = {...month, expenses:[
+        {date:'2026-11-01',amount:10},
+        {date:'2026-11-02',amount:15,sequence:'Mes 1/2'},
+        {date:'2026-11-03',amount:10,type:'savings'},
+        {date:'2026-11-04',amount:5,maturityId:'other'},
+        {date:'2026-11-20',amount:10}
+    ]}
+    assert.equal(summarize(data,new Date(2026,10,10)).closing,30)
+    assert.equal(summarize(data,new Date(2026,10,30)).closing,50)
+    assert.equal(summarize(data,new Date(2027,0,1)).extra,0)
+})
+
+test('Excel conserva valores, fórmulas y conceptos como texto. PDF genera tablas', async () => {
+    const {default:ExcelJS} = await import('exceljs')
+    const db = memory()
+    db.setItem(key,JSON.stringify(register(month,{...payment,description:'=1+1'})))
+    const report = annualReport(db,'2026-11',[])
+    const book = new ExcelJS.Workbook()
+    await book.xlsx.load(await excelBytes(report))
+    assert.equal(book.worksheets.length,3)
+    assert.equal(book.getWorksheet('Resumen').getCell('E16').result,100)
+    assert.equal(book.getWorksheet('Resumen').getCell('E14').formula,'B14-C14-D14')
+    assert.equal(book.getWorksheet('Movimientos').getCell('C4').value,'=1+1')
+    const pdf = new TextDecoder().decode(await pdfBytes(report))
+    assert.match(pdf,/^%PDF/)
+    assert.match(pdf,/\/Count 3\b/)
+})
+
+import {formatCurrency} from './src/utils/formatters.js'
+
+test('Los centavos conservan siempre dos cifras y los pesos enteros quedan compactos',()=>{
+    assert.match(formatCurrency(42599.9),/42\.599,90$/)
+    assert.match(formatCurrency(1200000),/1\.200\.000$/)
+})

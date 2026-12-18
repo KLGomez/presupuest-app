@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { defaultDate, lastDate } from '../utils/planner';
+import { useState, useRef } from 'react';
 import { usePlanner } from '../context/PlannerContext';
 import { useSound } from '../context/SoundContext';
 import { EXPENSE_TYPES } from '../utils/constants';
@@ -6,50 +7,49 @@ import { formatCurrency, formatDate } from '../utils/formatters';
 import { Trash2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-const ExpenseTracker = () => {
-    const { categories, addExpense, data, deleteExpense, expenseToPrefill, setExpenseToPrefill } = usePlanner();
+const ExpenseTracker = ({ onClose }) => {
+    const { categories, cards, editExpense, addExpense, setFilterType, data, deleteExpense, expenseToPrefill, selectedMonth } = usePlanner();
     const { playSuccess, playDelete } = useSound();
 
-    const [formData, setFormData] = useState({
-        amount: '',
-        description: '',
-        categoryId: categories[0]?.id || '',
-        type: EXPENSE_TYPES[0].id,
-        date: new Date().toISOString().split('T')[0],
-    });
+    const bill = expenseToPrefill;
+    const initial = {
+        amount: bill?.amount ?? '',
+        description: bill?.service ?? '',
+        card: bill?.card || '', goalId: '',
+        categoryId: bill?.categoryId || (bill && categories.some(c => c.id === 'other') ? 'other' : categories[0].id),
+        type: bill?.type || EXPENSE_TYPES[0].id,
+        date: bill?.date || defaultDate(selectedMonth),
+    };
+    const [formData, setFormData] = useState(initial);
 
-    useEffect(() => {
-        if (expenseToPrefill) {
-            // eslint-disable-next-line react-hooks/set-state-in-effect
-            setFormData(prev => ({
-                ...prev,
-                amount: expenseToPrefill.amount,
-                description: expenseToPrefill.description,
-                type: expenseToPrefill.type,
-                date: expenseToPrefill.date,
-            }));
-            setExpenseToPrefill(null);
-        }
-    }, [expenseToPrefill, setExpenseToPrefill]);
+    const formRef = useRef(null);
+    const [feedback,setFeedback] = useState('');
+    const [editing, setEditing] = useState(null);
+    const [mode, setMode] = useState('once');
+    const [count, setCount] = useState('2');
+
+    function reset() {
+        setEditing(null);
+        setMode('once');
+        setCount('2');
+        setFormData(initial);
+    }
 
     const handleSubmit = (e) => {
         e.preventDefault();
-        if (!formData.amount || !formData.description) return;
+        const fields = {
+            ...formData,
+            amount: Number(formData.amount),
+            description: formData.description.trim(),
+            goalId: formData.type === 'savings' ? formData.goalId : '',
+            ...(bill ? { maturityId: bill.id, sequence: bill.sequence, seriesId: bill.seriesId } : {}),
+        };
+        if (editing ? !editExpense(editing, fields) : !addExpense(fields, mode, Number(count))) return;
         playSuccess();
-        addExpense({
-            amount: parseFloat(formData.amount),
-            description: formData.description,
-            categoryId: formData.categoryId,
-            type: formData.type,
-            date: formData.date,
-        });
-        setFormData({
-            amount: '',
-            description: '',
-            categoryId: categories[0]?.id || '',
-            type: EXPENSE_TYPES[0].id,
-            date: new Date().toISOString().split('T')[0],
-        });
+        setFeedback(editing ? 'Cambios guardados' : 'Gasto registrado');
+        if (data.filterType !== 'all' && data.filterType !== fields.type) setFilterType('all');
+        if (bill) onClose();
+        else reset();
     };
 
     const getCategory = (id) => categories.find(c => c.id === id) || { name: '?', color: '#ccc' };
@@ -62,25 +62,25 @@ const ExpenseTracker = () => {
     return (
         <div className="space-y-6">
             {/* Form */}
-            <form onSubmit={handleSubmit} className="bg-white dark:bg-slate-900/90 rounded-2xl shadow-md p-4 sm:p-6 space-y-4 border border-slate-100 dark:border-slate-800 transition-colors">
+            <form ref={formRef} onChange={()=>setFeedback('')} onSubmit={handleSubmit} className="bg-white dark:bg-slate-900/90 rounded-2xl shadow-md p-4 sm:p-6 space-y-4 border border-slate-100 dark:border-slate-800 transition-colors">
                 <h3 className="font-hand font-bold text-lg text-slate-700 dark:text-slate-100 pb-2 border-b border-dashed border-slate-200 dark:border-slate-800">
-                    Nuevo Gasto
+                    {editing ? 'Editar gasto' : bill ? 'Confirmar pago' : 'Nuevo gasto'} · {new Date(selectedMonth+'-01T00:00:00').toLocaleDateString('es-AR',{month:'long',year:'numeric'})}
                 </h3>
 
                 <div className="grid grid-cols-2 gap-3 sm:gap-4">
                     <div>
-                        <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide mb-1 font-sans">Monto</label>
+                        <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide mb-1 font-sans">{mode === 'installments' ? 'Total de compra' : 'Monto'}</label>
                         <div className="input-currency-wrapper w-full">
                             <span className="input-currency-symbol font-sans font-bold text-lg">$</span>
                             <input
-                                type="number"
+                                type="number" aria-label="Monto"
                                 value={formData.amount}
                                 onChange={e => setFormData({ ...formData, amount: e.target.value })}
                                 placeholder="0.00"
                                 className="input-currency text-xl min-h-[44px]"
                                 autoFocus
                                 required
-                                min="0.01"
+                                min={mode === "installments" ? Math.max(1, Number(count)) / 100 : 0.01}
                                 step="0.01"
                             />
                         </div>
@@ -88,7 +88,7 @@ const ExpenseTracker = () => {
                     <div>
                         <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide mb-1 font-sans">Fecha</label>
                         <input
-                            type="date"
+                            type="date" aria-label="Fecha" min={selectedMonth + "-01"} max={lastDate(selectedMonth)}
                             value={formData.date}
                             onChange={e => setFormData({ ...formData, date: e.target.value })}
                             className="w-full border-b-2 border-slate-200 dark:border-slate-700 bg-transparent focus:border-indigo-500 outline-none font-sans font-semibold text-base py-1.5 min-h-[44px] text-slate-700 dark:text-slate-100"
@@ -136,18 +136,54 @@ const ExpenseTracker = () => {
                     </div>
                 </div>
 
-                <button
+                <div className="space-y-3 font-sans text-sm">
+                    <label className="block">Medio de pago
+                        <select className="planner-input w-full" value={formData.card || ''} onChange={e => {
+                            setFormData({...formData,card:e.target.value});
+                            if (!e.target.value && mode === 'installments') setMode('once');
+                        }}>
+                            <option value="">Sin tarjeta de crédito</option>
+                            {[...new Set([...cards,formData.card].filter(Boolean))].map(card => <option key={card}>{card}</option>)}
+                        </select>
+                    </label>
+                    {!cards.length && <p>Agregá una tarjeta en Plan para usar cuotas.</p>}
+                    {formData.type === 'savings' && mode === 'once' && <label className="block">Meta del mes
+                        <select className="planner-input w-full" value={formData.goalId || ''} onChange={e => setFormData({...formData, goalId:e.target.value})}>
+                            <option value="">Sin meta</option>
+                            {data.goals.map(goal => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+                        </select>
+                    </label>}
+                    {!editing && !bill && <label className="block">Frecuencia
+                        <select className="planner-input w-full" value={mode} onChange={e => {
+                            setMode(e.target.value);
+                            if (e.target.value !== 'once') setFormData({...formData,goalId:''});
+                        }}>
+                            <option value="once">Una vez</option>
+                            <option value="monthly">Repetir cada mes</option>
+                            <option value="installments" disabled={!formData.card}>Dividir en cuotas con tarjeta</option>
+                        </select>
+                    </label>}
+                    {mode !== 'once' && <>
+                        <label className="block">Cantidad de meses, incluido el actual
+                            <input className="planner-input w-full" type="number" required min="2" max="60" value={count} onChange={e => setCount(e.target.value)} />
+                        </label>
+                        <p>{mode === 'monthly' ? 'Ingresá el monto mensual.' : 'Ingresá el total de la compra, incluidos los intereses.'} El primer pago se descuenta ahora y los demás quedan pendientes en el calendario. Cada pago se edita y elimina por separado.</p>
+                    </>}
+                    {editing && <button type="button" className="underline" onClick={reset}>Cancelar edición</button>}
+                </div>
+                <button disabled={mode === 'installments' && !formData.card}
                     type="submit"
                     className="w-full min-h-[48px] px-6 py-3.5 bg-indigo-600 dark:bg-indigo-500 text-white font-bold font-sans text-base rounded-xl shadow-md hover:bg-indigo-700 dark:hover:bg-indigo-600 active:scale-[0.99] transition-all"
                 >
-                    Guardar Gasto
+                    {editing ? 'Guardar cambios' : bill ? 'Confirmar y registrar pago' : 'Guardar gasto'}
                 </button>
+                {feedback && <p role="status" className="text-center text-sm font-bold text-emerald-700 dark:text-emerald-300">{feedback}</p>}
             </form>
 
             {/* Expense List */}
             <div className="space-y-3">
                 <h3 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide px-1 font-sans">
-                    Últimos Gastos ({filteredExpenses.length})
+                    Últimos gastos ({filteredExpenses.length})
                 </h3>
                 <AnimatePresence>
                     {filteredExpenses.length === 0 ? (
@@ -176,22 +212,30 @@ const ExpenseTracker = () => {
                                         </div>
                                         <div className="min-w-0">
                                             <p className="font-sans font-bold text-base text-slate-700 dark:text-slate-100 truncate">
-                                                {expense.description}
+                                                {[expense.description, expense.card, expense.sequence].filter(Boolean).join(' · ')}
                                             </p>
                                             <p className="text-[10px] text-slate-400 dark:text-slate-400 font-sans font-bold uppercase tracking-wide">
                                                 {cat.name} • {expType?.label} • {formatDate(expense.date)}
                                             </p>
                                         </div>
                                     </div>
-                                    <div className="flex items-center gap-2 flex-shrink-0 ml-2">
+                                    <div className="flex items-center flex-wrap justify-end gap-2 max-w-[55%] ml-2">
                                         <span className="font-sans font-bold text-base text-slate-800 dark:text-slate-100 tabular-nums">
                                             {formatCurrency(expense.amount)}
                                         </span>
-                                        {/* Touch Target 44x44px for delete, visible on mobile */}
+                                        {!bill && <button className="text-sm text-indigo-600 dark:text-indigo-300 py-3" onClick={() => {
+                                            setFeedback('');
+                                            setEditing(expense.id);
+                                            setMode('once');
+                                            setFormData({...initial,...expense});
+                                            formRef.current.scrollIntoView({block:'start'});
+                                        }}>Editar</button>}
                                         <button
                                             onClick={() => {
                                                 playDelete();
-                                                if (window.confirm('¿Eliminar este gasto?')) deleteExpense(expense.id);
+                                                if (window.confirm(expense.maturityId ? '¿Eliminar el gasto y volver a dejar pendiente el vencimiento?' : '¿Eliminar este gasto?')) {
+                                                    if (deleteExpense(expense.id) && editing === expense.id) reset();
+                                                }
                                             }}
                                             className="touch-target rounded-full text-slate-300 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors opacity-100 md:opacity-0 md:group-hover:opacity-100"
                                             aria-label="Eliminar gasto"
