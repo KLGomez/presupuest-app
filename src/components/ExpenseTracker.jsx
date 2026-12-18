@@ -215,7 +215,7 @@ const ExpenseTracker = ({ onClose }) => {
                                                 {[expense.description, expense.card, expense.sequence].filter(Boolean).join(' · ')}
                                             </p>
                                             <p className="text-[10px] text-slate-400 dark:text-slate-400 font-sans font-bold uppercase tracking-wide">
-                                                {cat.name} • {expType?.label} • {formatDate(expense.date)}
+                                                {cat.name} • {expType?.label} • {formatDate(expense.date)}{expense.addedBy ? ` • ${expense.addedBy}` : ''}
                                             </p>
                                         </div>
                                     </div>

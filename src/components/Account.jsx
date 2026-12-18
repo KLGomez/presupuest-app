@@ -2,7 +2,7 @@ import {UserRound} from 'lucide-react'
 import {useEffect, useState, useRef} from 'react'
 import Landing from './Landing'
 import {api,supabase} from '../utils/supabase'
-import {authProviderLabel,displayAccountName,googleOAuthOptions,hasLocalPlannerData,readOAuthCallbackError,resolveDefaultSpace} from '../utils/auth'
+import {authProviderLabel,buildInviteUrl,clearPendingInvite,displayAccountName,googleOAuthOptions,hasLocalPlannerData,readInviteTokenFromUrl,readOAuthCallbackError,readPendingInvite,resolveDefaultSpace,savePendingInvite,shortAuthorName} from '../utils/auth'
 import {clearAccountDrafts,spaceStore} from '../utils/sync'
 import {backup} from '../utils/planner'
 
@@ -75,6 +75,14 @@ function Login({run}) {
 
 function Owner({row,db,run,reload}) {
     const [versions,setVersions] = useState([])
+    const [pendingInvites,setPendingInvites] = useState([])
+    const [createdLink,setCreatedLink] = useState('')
+    useEffect(()=>{
+        if (row.kind !== 'family') return
+        let valid = true
+        api.invites(row.id).then(list=>{ if (valid) setPendingInvites(list || []) }).catch(()=>{})
+        return ()=>{valid=false}
+    },[row.id,row.kind])
     function changeMembers(members) {
         run(async()=>{
             if (db.dirty || !await api.update(row.id,db.revision,{members})) return 'Sincronizá y volvé a abrir el espacio antes de cambiar integrantes.'
@@ -83,20 +91,77 @@ function Owner({row,db,run,reload}) {
             return 'Integrantes actualizados.'
         })
     }
-    return <div className="space-y-2">
+    return <div className="space-y-3">
         {row.kind === 'family' && <>
-            <p>Pedile al familiar su ID de cuenta. Podrá leer y editar todo este espacio.</p>
-            <form className="flex gap-2 flex-wrap" onSubmit={event=>{
-                event.preventDefault()
-                const id = new FormData(event.currentTarget).get('member').trim().toLowerCase()
-                if (id !== row.owner_id && !row.members.includes(id) && window.confirm('¿Dar acceso de lectura y edición a ' + id + '?')) changeMembers([...row.members,id])
-            }}>
-                <input required className="planner-input grow" name="member" aria-label="ID del familiar" placeholder="ID del familiar" pattern="[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"/>
-                <button className={primary}>Agregar integrante</button>
-            </form>
-            {row.members.map(id=><p className="break-all" key={id}>{id} <button className={button} onClick={()=>{
-                if (window.confirm('¿Revocar el acceso de este integrante?')) changeMembers(row.members.filter(x=>x!==id))
-            }}>Quitar</button></p>)}
+            <div className="space-y-2 border-t border-slate-300/40 pt-3">
+                <h4 className="font-bold text-sm">Invitar familiar</h4>
+                <p className="text-xs opacity-80">Creá un enlace de un solo uso (vence en 72 h). Podés indicar su correo de Google para que solo esa cuenta pueda entrar.</p>
+                <form className="space-y-2" onSubmit={event=>{
+                    event.preventDefault()
+                    const form = event.currentTarget
+                    const fields = new FormData(form)
+                    const spaceLabel = fields.get('spaceLabel')?.trim() || 'Espacio familiar'
+                    const email = fields.get('inviteEmail')?.trim() || ''
+                    run(async()=>{
+                        const created = await api.createInvite(row.id, email, spaceLabel)
+                        const link = buildInviteUrl(window.location.origin, created.token)
+                        setCreatedLink(link)
+                        setPendingInvites(await api.invites(row.id) || [])
+                        form.reset()
+                        return email ? 'Invitación creada para ' + email + '. También podés compartir el enlace.' : 'Enlace de invitación creado.'
+                    })
+                }}>
+                    <input className="planner-input w-full" maxLength={60} name="spaceLabel" aria-label="Nombre del espacio" placeholder="Nombre del espacio (ej. Casa)"/>
+                    <input className="planner-input w-full" type="email" name="inviteEmail" aria-label="Correo de Google del familiar" placeholder="Correo de Google del familiar (opcional)"/>
+                    <button className={primary + ' w-full'}>Crear enlace de invitación</button>
+                </form>
+                {createdLink && <div className="p-2 rounded-xl border border-slate-300/50 space-y-2 text-xs">
+                    <p className="break-all font-mono">{createdLink}</p>
+                    <div className="flex flex-wrap gap-3">
+                        <button type="button" className={button} onClick={()=>run(async()=>{
+                            if (!navigator.clipboard?.writeText) return 'Tu navegador no permite copiar automáticamente.'
+                            await navigator.clipboard.writeText(createdLink)
+                            return 'Enlace copiado.'
+                        })}>Copiar enlace</button>
+                        {typeof navigator !== 'undefined' && navigator.share && <button type="button" className={button} onClick={()=>run(async()=>{
+                            await navigator.share({
+                                title: 'Invitación a PresupuestApp',
+                                text: 'Sumate a nuestro espacio familiar en PresupuestApp:',
+                                url: createdLink,
+                            })
+                            return 'Enlace compartido.'
+                        })}>Compartir</button>}
+                    </div>
+                </div>}
+                {!!pendingInvites.length && <div className="space-y-1 text-xs">
+                    <p className="font-bold">Invitaciones pendientes ({pendingInvites.length})</p>
+                    {pendingInvites.map(inv=><div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300/30 py-1">
+                        <span className="break-all">{inv.invited_email || 'Enlace abierto (1 uso)'} · vence {new Date(inv.expires_at).toLocaleDateString('es-AR')}</span>
+                        <button type="button" className={button} onClick={()=>run(async()=>{
+                            await api.revokeInvite(inv.id)
+                            setPendingInvites(await api.invites(row.id) || [])
+                            return 'Invitación revocada.'
+                        })}>Revocar</button>
+                    </div>)}
+                </div>}
+            </div>
+            {!!row.members.length && <div className="space-y-1 text-xs">
+                <p className="font-bold">Integrantes ({row.members.length})</p>
+                {row.members.map(id=><p className="break-all" key={id}>{id} <button type="button" className={button} onClick={()=>{
+                    if (window.confirm('¿Revocar el acceso de este integrante?')) changeMembers(row.members.filter(x=>x!==id))
+                }}>Quitar</button></p>)}
+            </div>}
+            <details className="text-xs">
+                <summary className="cursor-pointer py-1 font-semibold">Agregar manualmente por ID de cuenta</summary>
+                <form className="flex gap-2 flex-wrap mt-2" onSubmit={event=>{
+                    event.preventDefault()
+                    const id = new FormData(event.currentTarget).get('member').trim().toLowerCase()
+                    if (id !== row.owner_id && !row.members.includes(id) && window.confirm('¿Dar acceso de lectura y edición a ' + id + '?')) changeMembers([...row.members,id])
+                }}>
+                    <input required className="planner-input grow" name="member" aria-label="ID del familiar" placeholder="ID del familiar" pattern="[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"/>
+                    <button className={primary}>Agregar integrante</button>
+                </form>
+            </details>
         </>}
         {row.kind === 'personal' && <button className={button} onClick={()=>run(async()=>{
             const copy = backup(localStorage)
@@ -136,6 +201,12 @@ export default function Account({children}) {
     const [spaceError,setSpaceError] = useState('')
     const [dismissedMigration,setDismissedMigration] = useState(false)
     const [retryTick,setRetryTick] = useState(0)
+    const [pendingInviteToken,setPendingInviteToken] = useState(()=>{
+        if (typeof window === 'undefined') return ''
+        return readInviteTokenFromUrl(window.location.search) || readPendingInvite(sessionStorage)
+    })
+    const [incomingInvites,setIncomingInvites] = useState([])
+    const [inviteError,setInviteError] = useState('')
     const uid = user?.id
     const current = active?.uid === uid ? active : null
     const db = current?.db
@@ -144,11 +215,15 @@ export default function Account({children}) {
         setBusy(true)
         setMessage('')
         try { setMessage(await task() || '') }
-        catch { setMessage('No se pudo completar la operación. Revisá la conexión, los permisos y el almacenamiento.') }
+        catch (err) { setMessage(err?.message && err.message.length < 120 ? err.message : 'No se pudo completar la operación. Revisá la conexión, los permisos y el almacenamiento.') }
         finally { setBusy(false) }
     }
     useEffect(()=>{
-        if (typeof window !== 'undefined' && readOAuthCallbackError(window.location.search, window.location.hash)) {
+        if (typeof window === 'undefined') return
+        const urlInvite = readInviteTokenFromUrl(window.location.search)
+        const hasAuthErr = Boolean(readOAuthCallbackError(window.location.search, window.location.hash))
+        if (urlInvite) savePendingInvite(sessionStorage, urlInvite)
+        if (urlInvite || hasAuthErr) {
             window.history.replaceState({}, '', window.location.pathname)
         }
     },[])
@@ -171,10 +246,18 @@ export default function Account({children}) {
                 setRecovering(false)
                 setSpaceError('')
                 setLocalOverride(false)
+                setIncomingInvites([])
+                setInviteError('')
             }
         })
         return ()=>data.subscription.unsubscribe()
     },[])
+    useEffect(()=>{
+        if (!uid) return
+        let valid = true
+        api.incomingInvites().then(list=>{ if (valid) setIncomingInvites(list || []) }).catch(()=>{})
+        return ()=>{valid=false}
+    },[uid, retryTick])
     useEffect(()=>{
         if (!uid || localOverride) return
         if (autoOpenedUid.current === uid) return
@@ -253,7 +336,36 @@ export default function Account({children}) {
             window.removeEventListener('focus',sync)
         }
     },[db,uid])
-    async function reload(){setSpaces(await api.list())}
+    async function reload(){
+        setSpaces(await api.list())
+        try { setIncomingInvites(await api.incomingInvites() || []) } catch { /* Opcional */ }
+    }
+    async function acceptFamilyInvite(payload) {
+        setBusy(true)
+        setInviteError('')
+        try {
+            const spaceId = await api.acceptInvite(payload)
+            if (payload.token) {
+                clearPendingInvite(sessionStorage)
+                setPendingInviteToken('')
+            }
+            const full = await api.read(spaceId)
+            if (!full) throw new Error('Espacio no disponible.')
+            const store = spaceStore(localStorage, uid, full)
+            writeLastSpace(uid, full.id)
+            autoOpenedUid.current = uid
+            setLocalOverride(false)
+            setSpaceError('')
+            await reload()
+            setActive({uid, id:full.id, db:store, key:++generation.current})
+            setStatus('Conectando…')
+            setMessage('Te uniste al espacio familiar.')
+        } catch (err) {
+            setInviteError(err?.message && err.message.length < 120 ? err.message : 'No se pudo aceptar la invitación. Verificá que siga vigente y que corresponda a tu cuenta.')
+        } finally {
+            setBusy(false)
+        }
+    }
     function open(space) {
         run(async()=>{
             if (db?.dirty) return 'Sincronizá los cambios pendientes primero.'
@@ -362,6 +474,7 @@ export default function Account({children}) {
             busy={busy}
             message={message}
             authError={authError}
+            hasPendingInvite={Boolean(pendingInviteToken)}
             onDismissError={()=>setAuthError('')}
             onTryLocal={()=>setGuestLocal(true)}
         />
@@ -383,11 +496,35 @@ export default function Account({children}) {
         user && db && row?.kind === 'personal' && row.owner_id === uid
         && !Object.keys(db.payload.entries).length && !dismissedMigration && hasLocalPlannerData(localStorage)
     )
+    const visibleIncoming = user ? incomingInvites.filter(inv => !spaces.some(s => s.id === inv.space_id)) : []
+    const author = row?.kind === 'family' ? shortAuthorName(user) : ''
     return <>
             {authError && <div role="alert" className="max-w-7xl mx-auto p-3 flex items-center justify-between gap-2">
                 <span>{authError}</span>
                 <button type="button" className={button} onClick={()=>setAuthError('')}>Cerrar</button>
             </div>}
+            {inviteError && <div role="alert" className="max-w-7xl mx-auto p-3 flex items-center justify-between gap-2 bg-red-50 dark:bg-red-950/40 border-b border-red-200 dark:border-red-800 text-sm">
+                <span>{inviteError}</span>
+                <button type="button" className={button} onClick={()=>setInviteError('')}>Cerrar</button>
+            </div>}
+            {user && pendingInviteToken && <div role="status" className="max-w-7xl mx-auto p-3 flex flex-wrap items-center justify-between gap-2 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-200 dark:border-emerald-800 text-sm">
+                <span>Tenés una invitación pendiente para sumarte a un espacio familiar.</span>
+                <div className="flex items-center gap-3">
+                    <button type="button" disabled={busy} className={primary} onClick={()=>acceptFamilyInvite({token:pendingInviteToken})}>Aceptar y abrir espacio</button>
+                    <button type="button" disabled={busy} className={button} onClick={()=>{clearPendingInvite(sessionStorage);setPendingInviteToken('')}}>Descartar</button>
+                </div>
+            </div>}
+            {visibleIncoming.map(inv => <div key={inv.id} role="status" className="max-w-7xl mx-auto p-3 flex flex-wrap items-center justify-between gap-2 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-200 dark:border-emerald-800 text-sm">
+                <span>Te invitaron al espacio familiar <strong>{inv.space_label}</strong>.</span>
+                <div className="flex items-center gap-3">
+                    <button type="button" disabled={busy} className={primary} onClick={()=>acceptFamilyInvite({id:inv.id})}>Unirme</button>
+                    <button type="button" disabled={busy} className={button} onClick={()=>run(async()=>{
+                        await api.declineInvite(inv.id)
+                        setIncomingInvites(list=>list.filter(x=>x.id!==inv.id))
+                        return 'Invitación rechazada.'
+                    })}>Rechazar</button>
+                </div>
+            </div>)}
             {showMigrationBanner && <div role="status" className="max-w-7xl mx-auto p-3 flex flex-wrap items-center justify-between gap-2 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-200 dark:border-emerald-800 text-sm">
                 <span>Tenés registros guardados en este navegador. ¿Querés copiarlos a tu cuenta personal?</span>
                 <div className="flex items-center gap-3">
@@ -405,6 +542,6 @@ export default function Account({children}) {
                     if (window.confirm('Se reemplazará la otra versión completa. ¿Continuar?')) db.sync(api,choice)
                 }}>{choice==='remote'?'Usar la nube':'Conservar este borrador'}</button>)}
             </div>}
-        {children(db || localStorage,current?.key || 'local',account)}
+        {children(db || localStorage,current?.key || 'local',account,author)}
     </>
 }

@@ -43,5 +43,43 @@ export const api = {
     },
     async leave(id) {
         await supabase.rpc('leave_family_space', {target_space_id:id}).throwOnError()
+    },
+    async invites(spaceId) {
+        return (await supabase.from('planner_invites')
+            .select('id,space_id,invited_email,space_label,created_at,expires_at')
+            .eq('space_id',spaceId)
+            .is('used_at',null)
+            .is('revoked_at',null)
+            .gt('expires_at',new Date().toISOString())
+            .order('created_at',{ascending:false})
+            .throwOnError()).data
+    },
+    async incomingInvites() {
+        return (await supabase.from('planner_invites')
+            .select('id,space_id,invited_email,space_label,created_at,expires_at')
+            .is('used_at',null)
+            .is('revoked_at',null)
+            .gt('expires_at',new Date().toISOString())
+            .order('created_at',{ascending:false})
+            .throwOnError()).data
+    },
+    async createInvite(spaceId, email, spaceLabel) {
+        return (await supabase.rpc('create_family_invite', {
+            target_space_id: spaceId,
+            target_email: email || null,
+            label: spaceLabel || 'Espacio familiar',
+        }).single().throwOnError()).data
+    },
+    async acceptInvite({ token, id }) {
+        return (await supabase.rpc('accept_family_invite', {
+            invite_token: token || null,
+            invite_id: id || null,
+        }).throwOnError()).data
+    },
+    async revokeInvite(id) {
+        await supabase.rpc('revoke_family_invite', {target_invite_id:id}).throwOnError()
+    },
+    async declineInvite(id) {
+        await supabase.rpc('decline_family_invite', {target_invite_id:id}).throwOnError()
     }
 }
