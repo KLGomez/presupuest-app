@@ -66,7 +66,7 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
 })
 
 import {clearAccountDrafts,spaceStore,upcoming} from './src/utils/sync.js'
-import {authProviderLabel,displayAccountName,googleOAuthOptions,readOAuthCallbackError} from './src/utils/auth.js'
+import {authProviderLabel,displayAccountName,googleOAuthOptions,hasLocalPlannerData,readOAuthCallbackError,resolveDefaultSpace} from './src/utils/auth.js'
 import {backup,readMonth,saveMonth} from './src/utils/planner.js'
 
 function fixture() {
@@ -218,4 +218,27 @@ test('authProviderLabel y displayAccountName distinguen cuentas Google y correo'
     assert.equal(displayAccountName(googleUser), 'Ana Gómez')
     assert.equal(authProviderLabel(emailUser), 'Correo')
     assert.equal(displayAccountName(emailUser), 'luis@ejemplo.com')
+})
+
+test('resolveDefaultSpace elige espacio guardado, personal existente o creación automática', () => {
+    const spaces = [
+        { id: 'fam-shared', owner_id: 'other', kind: 'family' },
+        { id: 'pers-1', owner_id: 'u1', kind: 'personal' },
+    ]
+    assert.deepEqual(resolveDefaultSpace(spaces, 'u1', 'fam-shared'), { action: 'open', id: 'fam-shared' })
+    assert.deepEqual(resolveDefaultSpace(spaces, 'u1', 'inexistente'), { action: 'open', id: 'pers-1' })
+    assert.deepEqual(resolveDefaultSpace([{ id: 'fam-shared', owner_id: 'other', kind: 'family' }], 'u1', null), { action: 'create', kind: 'personal' })
+    assert.deepEqual(resolveDefaultSpace([], 'u1', null), { action: 'create', kind: 'personal' })
+})
+
+test('hasLocalPlannerData detecta datos del planner e ignora borradores o claves ajenas', () => {
+    const makeStorage = keys => ({
+        get length() { return keys.length },
+        key: i => keys[i],
+    })
+    assert.equal(hasLocalPlannerData(makeStorage([])), false)
+    assert.equal(hasLocalPlannerData(makeStorage(['planner_theme', 'cloud-draft:u1:s1'])), false)
+    assert.equal(hasLocalPlannerData(makeStorage(['planner_theme', 'planner-2026-12'])), true)
+    assert.equal(hasLocalPlannerData(makeStorage(['planner-categories'])), true)
+    assert.equal(hasLocalPlannerData(makeStorage(['planner-cards'])), true)
 })

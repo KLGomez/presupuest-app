@@ -31,3 +31,32 @@ export function authProviderLabel(user) {
 export function displayAccountName(user) {
     return user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email || ''
 }
+
+export function resolveDefaultSpace(spaces, uid, savedId) {
+    const list = Array.isArray(spaces) ? spaces : []
+    if (savedId && list.some(s => s.id === savedId)) {
+        return { action: 'open', id: savedId }
+    }
+    const personal = list.find(s => s.owner_id === uid && s.kind === 'personal')
+    if (personal) {
+        return { action: 'open', id: personal.id }
+    }
+    return { action: 'create', kind: 'personal' }
+}
+
+const localPlannerKeyPattern = /^planner-\d{4}-(0[1-9]|1[0-2])$/
+
+export function hasLocalPlannerData(storage) {
+    if (!storage) return false
+    try {
+        for (let i = 0; i < storage.length; i++) {
+            const key = storage.key(i)
+            if (key && (localPlannerKeyPattern.test(key) || key === 'planner-categories' || key === 'planner-cards')) {
+                return true
+            }
+        }
+    } catch {
+        return false
+    }
+    return false
+}
