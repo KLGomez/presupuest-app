@@ -1,7 +1,8 @@
 import {UserRound} from 'lucide-react'
 import {useEffect, useState, useRef} from 'react'
+import Landing from './Landing'
 import {api,supabase} from '../utils/supabase'
-import {authProviderLabel,displayAccountName,googleOAuthOptions,readOAuthCallbackError} from '../utils/auth'
+import {authProviderLabel,displayAccountName,googleOAuthOptions,hasLocalPlannerData,readOAuthCallbackError,resolveDefaultSpace} from '../utils/auth'
 import {clearAccountDrafts,spaceStore} from '../utils/sync'
 import {backup} from '../utils/planner'
 
@@ -121,6 +122,7 @@ function Owner({row,db,run,reload}) {
 export default function Account({children}) {
     const generation = useRef(0)
     const autoOpenedUid = useRef(null)
+    const [authReady,setAuthReady] = useState(false)
     const [user,setUser] = useState(null)
     const [spaces,setSpaces] = useState([])
     const [active,setActive] = useState(null)
@@ -129,6 +131,11 @@ export default function Account({children}) {
     const [message,setMessage] = useState(()=>typeof window !== 'undefined' ? readOAuthCallbackError(window.location.search, window.location.hash) : '')
     const [busy,setBusy] = useState(false)
     const [recovering,setRecovering] = useState(false)
+    const [guestLocal,setGuestLocal] = useState(false)
+    const [localOverride,setLocalOverride] = useState(false)
+    const [spaceError,setSpaceError] = useState('')
+    const [dismissedMigration,setDismissedMigration] = useState(false)
+    const [retryTick,setRetryTick] = useState(0)
     const uid = user?.id
     const current = active?.uid === uid ? active : null
     const db = current?.db
@@ -147,40 +154,75 @@ export default function Account({children}) {
     },[])
     useEffect(()=>{
         const {data} = supabase.auth.onAuthStateChange((event,session)=>{
+            setAuthReady(true)
             setUser(session?.user || null)
-            if (session) setAuthError('')
+            if (session) {
+                setAuthError('')
+                setGuestLocal(false)
+                setLocalOverride(false)
+                setDismissedMigration(false)
+                setSpaceError('')
+            }
             if (event === 'PASSWORD_RECOVERY') setRecovering(true)
             if (!session) {
                 autoOpenedUid.current = null
                 setActive(null)
                 setSpaces([])
                 setRecovering(false)
+                setSpaceError('')
+                setLocalOverride(false)
             }
         })
         return ()=>data.subscription.unsubscribe()
     },[])
     useEffect(()=>{
-        if (!uid) return
+        if (!uid || localOverride) return
+        if (autoOpenedUid.current === uid) return
         let valid = true
-        api.list().then(async list=>{
-            if (!valid) return
-            setSpaces(list)
-            if (autoOpenedUid.current === uid) return
-            autoOpenedUid.current = uid
-            const savedId = readLastSpace(uid)
-            if (!savedId || !list.some(s=>s.id === savedId)) return
+        async function bootstrap() {
             try {
-                const full = await api.read(savedId)
-                if (!valid || !full) return
-                const store = spaceStore(localStorage,uid,full)
-                setActive({uid,id:full.id,db:store,key:++generation.current})
+                let list = await api.list()
+                if (!valid) return
+                setSpaces(list)
+                const target = resolveDefaultSpace(list, uid, readLastSpace(uid))
+                let full = null
+                if (target.action === 'open') {
+                    full = await api.read(target.id)
+                    if (!valid) return
+                    if (!full) {
+                        const fallback = resolveDefaultSpace(list.filter(s => s.id !== target.id), uid, null)
+                        full = fallback.action === 'open' ? await api.read(fallback.id) : null
+                    }
+                }
+                if (!full) {
+                    try {
+                        full = await api.create('personal')
+                    } catch {
+                        list = await api.list()
+                        if (!valid) return
+                        const personal = list.find(s => s.owner_id === uid && s.kind === 'personal')
+                        if (!personal) throw new Error('No se pudo crear el espacio personal')
+                        full = await api.read(personal.id)
+                    }
+                    if (!valid) return
+                    list = await api.list()
+                    if (!valid) return
+                    setSpaces(list)
+                }
+                if (!full) throw new Error('Espacio no disponible')
+                const store = spaceStore(localStorage, uid, full)
+                writeLastSpace(uid, full.id)
+                autoOpenedUid.current = uid
+                setSpaceError('')
+                setActive({uid, id:full.id, db:store, key:++generation.current})
                 setStatus('Conectando…')
             } catch {
-                if (valid) setMessage('No se pudo reabrir tu último espacio. Elegilo manualmente.')
+                if (valid) setSpaceError('No se pudo abrir tu espacio en la nube. Verificá tu conexión e intentá nuevamente.')
             }
-        }).catch(()=>{if (valid) setMessage('No se pudo cargar la lista de espacios.')})
+        }
+        bootstrap()
         return ()=>{valid=false}
-    },[uid])
+    },[uid, retryTick, localOverride])
     useEffect(()=>{
         if (!db) return
         let timer
@@ -189,9 +231,10 @@ export default function Account({children}) {
             setStatus(value)
             if (value === 'Sin acceso') {
                 clearLastSpace(uid)
+                autoOpenedUid.current = null
                 setActive(null)
                 setSpaces([])
-                setMessage('El espacio ya no está disponible.')
+                setSpaceError('El espacio ya no está disponible.')
             }
             if (value === 'Pendiente') {
                 clearTimeout(timer)
@@ -218,6 +261,9 @@ export default function Account({children}) {
             if (!full) return 'Espacio no disponible.'
             const store = spaceStore(localStorage,uid,full)
             writeLastSpace(uid,full.id)
+            autoOpenedUid.current = uid
+            setLocalOverride(false)
+            setSpaceError('')
             await reload()
             setActive({uid,id:full.id,db:store,key:++generation.current})
             setStatus('Conectando…')
@@ -234,7 +280,10 @@ export default function Account({children}) {
             <h3>{user ? 'Cuenta y espacios' : 'Ingresar a la nube'}</h3>
             <p>{db ? (row ? label(row) : 'Nube') + ' · ' + status : 'Los datos actuales están en este dispositivo.'}</p>
                 <fieldset disabled={busy} className="space-y-2 py-3 min-w-0">
-                    {!user ? <Login run={run}/> : <>
+                    {!user ? <>
+                        <Login run={run}/>
+                        {guestLocal && <button type="button" className={button + ' block mt-2'} onClick={()=>setGuestLocal(false)}>Volver a la portada</button>}
+                    </> : <>
                         {recovering && <form className="flex flex-wrap gap-2 pb-2" onSubmit={event=>{
                             event.preventDefault()
                             const password = new FormData(event.currentTarget).get('newPassword')
@@ -266,6 +315,7 @@ export default function Account({children}) {
                             {db && <button className={button} onClick={()=>{
                                 if (!db.dirty || window.confirm('Los cambios pendientes se enviarán al volver a abrir el espacio. ¿Continuar?')) {
                                     clearLastSpace(uid)
+                                    setLocalOverride(true)
                                     setActive(null)
                                 }
                             }}>Volver a datos locales</button>}
@@ -301,10 +351,53 @@ export default function Account({children}) {
                 <p role="status">{busy ? 'Procesando…' : message}</p>
         </div>
     </details>
+    if (!authReady) {
+        return <div className="shell min-h-dvh grid place-items-center p-6">
+            <p className="text-sm font-semibold text-slate-600 dark:text-slate-300">Cargando PresupuestApp…</p>
+        </div>
+    }
+    if (!user && !guestLocal) {
+        return <Landing
+            authForm={<Login run={run}/>}
+            busy={busy}
+            message={message}
+            authError={authError}
+            onDismissError={()=>setAuthError('')}
+            onTryLocal={()=>setGuestLocal(true)}
+        />
+    }
+    if (user && !db && !localOverride) {
+        return <div className="shell min-h-dvh grid place-items-center p-6">
+            <div className="panel max-w-md w-full space-y-4 text-center">
+                <h2 className="text-xl font-bold">{spaceError ? 'No pudimos abrir tu espacio' : 'Preparando tu espacio personal en la nube…'}</h2>
+                <p className="text-sm opacity-80">{spaceError || 'Conectando tus meses y presupuestos a tu cuenta.'}</p>
+                {spaceError && <div className="flex flex-wrap justify-center gap-2">
+                    <button type="button" className={primary} onClick={()=>{setSpaceError('');setRetryTick(t=>t+1)}}>Reintentar</button>
+                    <button type="button" className={button} onClick={()=>setLocalOverride(true)}>Usar modo local temporalmente</button>
+                    <button type="button" className={button} onClick={()=>supabase.auth.signOut({scope:'local'})}>Cerrar sesión</button>
+                </div>}
+            </div>
+        </div>
+    }
+    const showMigrationBanner = Boolean(
+        user && db && row?.kind === 'personal' && row.owner_id === uid
+        && !Object.keys(db.payload.entries).length && !dismissedMigration && hasLocalPlannerData(localStorage)
+    )
     return <>
             {authError && <div role="alert" className="max-w-7xl mx-auto p-3 flex items-center justify-between gap-2">
                 <span>{authError}</span>
                 <button type="button" className={button} onClick={()=>setAuthError('')}>Cerrar</button>
+            </div>}
+            {showMigrationBanner && <div role="status" className="max-w-7xl mx-auto p-3 flex flex-wrap items-center justify-between gap-2 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-200 dark:border-emerald-800 text-sm">
+                <span>Tenés registros guardados en este navegador. ¿Querés copiarlos a tu cuenta personal?</span>
+                <div className="flex items-center gap-3">
+                    <button type="button" className={primary} onClick={()=>run(async()=>{
+                        db.replace(backup(localStorage))
+                        setDismissedMigration(true)
+                        return 'Datos locales copiados a tu cuenta.'
+                    })}>Copiar a mi cuenta</button>
+                    <button type="button" className={button} onClick={()=>setDismissedMigration(true)}>Ahora no</button>
+                </div>
             </div>}
             {db && status==='Conflicto' && <div role="alert" className="max-w-7xl mx-auto p-3">
                 Hay cambios en otro dispositivo. Descargá una copia antes de elegir qué versión conservar.

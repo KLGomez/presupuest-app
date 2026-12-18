@@ -11,8 +11,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'Planner de Gastos Mensuales',
-        short_name: 'Planner',
+        name: 'PresupuestApp — Control de gastos mensuales',
+        short_name: 'PresupuestApp',
         description: 'Control y presupuesto mensual de finanzas personales',
         theme_color: '#f5f7f9',
         background_color: '#f5f7f9',

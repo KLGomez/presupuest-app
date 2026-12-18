@@ -21,7 +21,7 @@ export default function Header({onOpenNewExpense,account}) {
     return <>
         <header className="mast">
             <div className="wrap mast-inner">
-                <button className="brand" onClick={()=>setActiveTab('dashboard')}><span><Wallet size={22}/></span>Planner</button>
+                <button className="brand" onClick={()=>setActiveTab('dashboard')}><span><Wallet size={22}/></span>PresupuestApp</button>
                 <nav aria-label="Navegación principal">
                     {sections.map(([id,label,Icon])=><button key={id} aria-current={activeTab===id?'page':undefined}
                         onClick={()=>{playClick();setActiveTab(id)}}>{createElement(Icon,{size:17})}{label}</button>)}

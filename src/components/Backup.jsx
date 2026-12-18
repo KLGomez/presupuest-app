@@ -8,7 +8,7 @@ function download(db) {
         const blob = new Blob([JSON.stringify(copy)], {type:'application/json'})
         const link = document.createElement('a')
         link.href = URL.createObjectURL(blob)
-        link.download = 'planner-' + Date.now() + '.json'
+        link.download = 'presupuestapp-' + Date.now() + '.json'
         link.click()
         setTimeout(() => URL.revokeObjectURL(link.href), 10000)
     } catch {

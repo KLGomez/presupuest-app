@@ -29,8 +29,8 @@ export default function Reminders() {
             const text = 'Hay vencimientos pendientes para hoy o los próximos tres días.'
             const options = {body:text,tag:'planner-due',icon:'/pwa-192x192.svg'}
             const worker = await navigator.serviceWorker?.getRegistration()
-            if (worker?.active) await worker.showNotification('Planner',options)
-            else new Notification('Planner',options)
+            if (worker?.active) await worker.showNotification('PresupuestApp',options)
+            else new Notification('PresupuestApp',options)
             localStorage.setItem('planner_alert_day',day)
         }
         notify().catch(()=>setError('El dispositivo no permitió mostrar la notificación.'))

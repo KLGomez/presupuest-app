@@ -1,4 +1,4 @@
-# 📒 Planner de Gastos Mensuales
+# 📒 PresupuestApp
 
 > Organizá tus finanzas personales con estilo — un tablero visual e intuitivo para el control mensual de gastos.
 
@@ -6,7 +6,7 @@
 
 ## 📌 ¿Qué es esta aplicación?
 
-**Planner de Gastos Mensuales** reúne el saldo disponible, los vencimientos y el presupuesto por categoría en un resumen adaptable a escritorio y celular. Tocá una fecha para agregar un vencimiento, el ícono del ojo para ocultar el saldo o el mes para cambiar de período.
+**PresupuestApp** reúne el saldo disponible, los vencimientos y el presupuesto por categoría en un resumen adaptable a escritorio y celular. Tocá una fecha para agregar un vencimiento, el ícono del ojo para ocultar el saldo o el mes para cambiar de período.
 
 **Problema que resuelve:**
 - ¿No sabés a dónde se va tu dinero cada mes?
@@ -176,7 +176,7 @@ La pestaña **Informes** usa el año del mes activo. Seleccioná una barra para 
 
 ## Cuenta y espacios de Supabase
 
-La aplicación abre los datos del dispositivo por defecto. El registro e ingreso están en **Ingresar a la nube**, dentro del ícono de perfil de la esquina superior derecha, con **Continuar con Google** (OAuth 2.0 + PKCE) o correo y contraseña (incluye recuperación de clave). Si usás correo, confirmá la casilla cuando se solicite; luego creá un espacio personal o familiar. La app recuerda el último espacio abierto al recargar cuando hay sesión activa, y podés volver a **Datos locales** en cualquier momento. Abrir o sincronizar un espacio requiere conexión.
+Al abrir la aplicación sin sesión se muestra una portada informativa con el resumen de funcionalidades, cómo se protegen los datos y acceso directo mediante **Continuar con Google** (OAuth 2.0 + PKCE) o correo y contraseña (incluye recuperación de clave y un acceso opcional para probar en modo local). Al ingresar con una cuenta, se abre o crea automáticamente tu espacio **Personal** en Supabase para guardar todos los cambios en tu cuenta (y si tenías datos previos en el navegador, te ofrece copiarlos). Podés cambiar al modo local desde **Cuenta y espacios** en cualquier momento. Abrir o sincronizar un espacio requiere conexión.
 
 - **Migración inicial.** Desde el mismo navegador y origen de tus datos, abrí tu espacio personal vacío y elegí **Copiar mis datos locales a la nube**. El original se conserva y evoluciona por separado. Para migrar desde otra dirección, exportá el JSON desde el sitio anterior y restauralo en el espacio elegido.
 - **Familia.** El titular agrega o quita integrantes por ID de cuenta. Confirmá el ID con la persona antes de otorgar acceso. Cada cuenta puede tener un espacio propio de cada tipo y participar en varios espacios compartidos. Se admiten hasta 12 integrantes adicionales por familia. Todos pueden leer y editar el presupuesto familiar. Solo el titular administra integrantes y restaura versiones históricas.
@@ -194,7 +194,7 @@ Antes de publicar el frontend, configurá en Supabase Auth la URL del sitio y la
 Para habilitar **Continuar con Google**:
 1. En **Google Cloud Console → APIs y servicios → Credenciales**, creá un **ID de cliente de OAuth 2.0 (Aplicación web)** y agregá como URI de redireccionamiento autorizado `https://<tu-proyecto>.supabase.co/auth/v1/callback` (en el proyecto por defecto actual: `https://oqqfxpgazlqicbnitpwh.supabase.co/auth/v1/callback`).
 2. En **Supabase Dashboard → Authentication → Providers → Google**, habilitá el proveedor con ese **Client ID** y **Client Secret** (nunca guardes el Client Secret en el frontend ni en `.env`).
-3. En **Supabase Dashboard → Authentication → URL Configuration**, agregá `http://localhost:5173`, `http://localhost:4173` y tu dominio final en **Redirect URLs**.
+3. En **Supabase Dashboard → Authentication → URL Configuration**, agregá `https://planner-presupuest-app.vercel.app`, `https://planner-presupuest-app.vercel.app/**`, `http://localhost:5173` y `http://localhost:4173` en **Redirect URLs** (con **Site URL** apuntando a `https://planner-presupuest-app.vercel.app` en producción).
 
 `npm test` ejecuta las pruebas de reglas y sincronización con datos simulados y las políticas SQL en PostgreSQL local mediante PGlite. No crea usuarios ni escribe en la base remota.
 
