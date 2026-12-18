@@ -17,8 +17,11 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
         create role authenticated;
         create schema auth;
         grant usage on schema auth to authenticated;
-        create table auth.users (id uuid primary key);
-        insert into auth.users values ('${owner}'),('${member}'),('${other}');
+        create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
+        insert into auth.users (id, email, raw_user_meta_data) values
+          ('${owner}', 'owner@gmail.com', '{"full_name":"Katherine Gomez"}'::jsonb),
+          ('${member}', 'ana.perez@gmail.com', '{}'::jsonb),
+          ('${other}', 'intruso@gmail.com', '{"name":"Intruso"}'::jsonb);
         create function auth.uid() returns uuid language sql stable as $$
           select current_setting('test.uid')::uuid
         $$;
@@ -29,6 +32,7 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     await db.exec(readFileSync('supabase/migrations/20261216185348_planner_spaces.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261218140500_security_hardening.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261218164500_family_invites.sql','utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261218170500_member_profiles.sql','utf8'))
     await db.exec('set role anon')
     await assert.rejects(rows('select * from planner_spaces'))
     await db.exec('set role authenticated')
@@ -106,16 +110,29 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     await as(member, 'ana@gmail.com')
     await db.exec(`select public.decline_family_invite('${decInv.id}'::uuid)`)
     await assert.rejects(rows(`select public.accept_family_invite('${decInv.token}', null)`))
-    // Limpiar para cerrar el test con el estado esperado
+    // Perfiles legibles de integrantes: titular y miembro ven nombres sin correos completos; tercero queda bloqueado
     await as(owner, 'owner@gmail.com')
     await db.exec(`update planner_spaces set members=array['${member}'::uuid] where kind='family'`)
+    const ownerView = await rows(`select id, display_name, is_owner from public.space_member_profiles('${familyId}'::uuid)`)
+    assert.equal(ownerView.length, 2)
+    assert.deepEqual(ownerView[0], { id: owner, display_name: 'Katherine Gomez', is_owner: true })
+    assert.deepEqual(ownerView[1], { id: member, display_name: 'ana.perez', is_owner: false })
+    assert.equal(Object.keys(ownerView[0]).includes('email'), false)
+    await as(member, 'ana.perez@gmail.com')
+    const memberView = await rows(`select id, display_name, is_owner from public.space_member_profiles('${familyId}'::uuid)`)
+    assert.equal(memberView.length, 2)
+    assert.equal(memberView[0].display_name, 'Katherine Gomez')
+    await as(other, 'intruso@gmail.com')
+    await assert.rejects(rows(`select * from public.space_member_profiles('${familyId}'::uuid)`))
+    // Limpiar para cerrar el test con el estado esperado
+    await as(owner, 'owner@gmail.com')
     await db.exec("update planner_spaces set members='{}' where kind='family'")
     await as(member, 'ana@gmail.com')
     assert.equal((await rows('select * from planner_spaces')).length,0)
 })
 
 import {clearAccountDrafts,spaceStore,upcoming} from './src/utils/sync.js'
-import {authProviderLabel,buildInviteUrl,clearPendingInvite,displayAccountName,googleOAuthOptions,hasLocalPlannerData,readInviteTokenFromUrl,readOAuthCallbackError,readPendingInvite,resolveDefaultSpace,savePendingInvite,shortAuthorName} from './src/utils/auth.js'
+import {authProviderLabel,buildInviteUrl,clearPendingInvite,displayAccountName,friendlyUserName,googleOAuthOptions,hasLocalPlannerData,readInviteTokenFromUrl,readOAuthCallbackError,readPendingInvite,resolveDefaultSpace,savePendingInvite,shortAuthorName,spaceDisplayLabel,userInitials} from './src/utils/auth.js'
 import {backup,readMonth,saveMonth} from './src/utils/planner.js'
 
 function fixture() {
@@ -305,4 +322,25 @@ test('helpers de invitación familiar y nombre corto de autor', () => {
     assert.equal(readPendingInvite(storage), '')
     assert.equal(shortAuthorName({ user_metadata: { full_name: 'Ana Gómez' }, email: 'ana@gmail.com' }), 'Ana')
     assert.equal(shortAuthorName({ email: 'luis.perez@gmail.com' }), 'luis.perez')
+})
+
+test('friendlyUserName, userInitials y spaceDisplayLabel ocultan datos técnicos', () => {
+    assert.equal(friendlyUserName({ user_metadata: { full_name: 'Katherine Gomez' }, email: 'k@gmail.com' }), 'Katherine Gomez')
+    assert.equal(friendlyUserName({ email: 'ana.perez@gmail.com' }), 'Ana Perez')
+    assert.equal(friendlyUserName({ email: 'klg220396@gmail.com' }), 'Klg220396')
+    assert.equal(friendlyUserName({}), 'Mi cuenta')
+    assert.equal(userInitials({ user_metadata: { full_name: 'Katherine Gomez' } }), 'KG')
+    assert.equal(userInitials({ user_metadata: { full_name: 'Ana' } }), 'A')
+    assert.equal(userInitials({}), 'MC')
+    const spaces = [
+        { id: 'p1', kind: 'personal', owner_id: 'u1' },
+        { id: 'f1', kind: 'family', owner_id: 'u1' },
+        { id: 'f2', kind: 'family', owner_id: 'u2' },
+        { id: 'f3', kind: 'family', owner_id: 'u3' },
+    ]
+    assert.equal(spaceDisplayLabel(spaces[0], 'u1', spaces), 'Personal')
+    assert.equal(spaceDisplayLabel(spaces[1], 'u1', spaces), 'Espacio familiar')
+    assert.equal(spaceDisplayLabel(spaces[2], 'u1', spaces.slice(0, 3)), 'Familia compartida')
+    assert.equal(spaceDisplayLabel(spaces[2], 'u1', spaces), 'Familia compartida 1')
+    assert.equal(spaceDisplayLabel(spaces[3], 'u1', spaces), 'Familia compartida 2')
 })

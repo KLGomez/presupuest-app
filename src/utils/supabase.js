@@ -44,6 +44,9 @@ export const api = {
     async leave(id) {
         await supabase.rpc('leave_family_space', {target_space_id:id}).throwOnError()
     },
+    async members(spaceId) {
+        return (await supabase.rpc('space_member_profiles', {target_space_id:spaceId}).throwOnError()).data
+    },
     async invites(spaceId) {
         return (await supabase.from('planner_invites')
             .select('id,space_id,invited_email,space_label,created_at,expires_at')
