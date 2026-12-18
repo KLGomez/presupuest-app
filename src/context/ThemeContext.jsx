@@ -5,7 +5,8 @@ const ThemeContext = createContext();
 export const ThemeProvider = ({ children }) => {
   const [theme, setTheme] = useState(() => {
     if (typeof window !== 'undefined') {
-      const savedTheme = localStorage.getItem('planner_theme');
+      let savedTheme;
+      try { savedTheme = localStorage.getItem('planner_theme'); } catch { return 'light'; }
       if (savedTheme === 'dark' || savedTheme === 'light') {
         return savedTheme;
       }
@@ -23,12 +24,12 @@ export const ThemeProvider = ({ children }) => {
     } else {
       root.classList.remove('dark');
     }
-    localStorage.setItem('planner_theme', theme);
+    try { localStorage.setItem('planner_theme', theme); } catch { /* Tema temporal */ }
 
     // Update browser theme-color meta tag
     const metaThemeColor = document.querySelector('meta[name="theme-color"]');
     if (metaThemeColor) {
-      metaThemeColor.setAttribute('content', isDark ? '#090d16' : '#fbfaf5');
+      metaThemeColor.setAttribute('content', isDark ? '#0b121b' : '#f5f7f9');
     }
   }, [theme, isDark]);
 

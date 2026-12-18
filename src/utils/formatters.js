@@ -2,8 +2,8 @@ export const formatCurrency = (amount) => {
   return new Intl.NumberFormat('es-AR', {
     style: 'currency',
     currency: 'ARS',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    minimumFractionDigits: Math.round(amount * 100) % 100 ? 2 : 0,
+    maximumFractionDigits: 2,
   }).format(amount);
 };
 

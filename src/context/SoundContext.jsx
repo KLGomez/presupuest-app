@@ -2,12 +2,6 @@ import { createContext, useState, useContext, useEffect, useRef } from 'react';
 
 const SoundContext = createContext();
 
-// Short Base64 sound effects to ensure self-contained functionality
-// Click/Pop
-const CLICK_SOUND = 'data:audio/wav;base64,UklGRi4AAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='; // Placeholder, will replace with real short beep
-// Real sounds would be longer, using short oscillators for demo purposes if files missing, 
-// but for a "pop" effect I'll use a very short buffer generated via AudioContext to be more "pro".
-
 export const SoundProvider = ({ children }) => {
     const [isMuted, setIsMuted] = useState(false);
     const audioCtxRef = useRef(null);

@@ -5,7 +5,7 @@
 /* ===== THEME TOKENS ===== */
 :root {
   --font-sans: 'Nunito', system-ui, -apple-system, sans-serif;
-  --font-hand: 'Gochi Hand', cursive;
+  --font-hand: var(--font-sans);
   --color-primary: #6366f1;
   --color-primary-hover: #4f46e5;
   --color-danger: #ef4444;
@@ -63,8 +63,6 @@
 /* ===== BASE & MOBILE ERGONOMICS ===== */
 *, *::before, *::after {
   box-sizing: border-box;
-  margin: 0;
-  padding: 0;
 }
 
 html {
@@ -106,24 +104,6 @@ button, a, input, select {
   }
 }
 
-/* ===== ANALOG NOTEBOOK GRID ===== */
-.bg-grid-notebook {
-  background-color: #f8f6f2;
-  background-image:
-    linear-gradient(#e5e2dc 1px, transparent 1px),
-    linear-gradient(90deg, #e5e2dc 1px, transparent 1px);
-  background-size: 40px 40px;
-}
-
-.dark .bg-grid-notebook,
-html.dark .bg-grid-notebook {
-  background-color: #090d16;
-  background-image:
-    linear-gradient(#1e293b 1px, transparent 1px),
-    linear-gradient(90deg, #1e293b 1px, transparent 1px);
-  background-size: 40px 40px;
-}
-
 /* ===== SAFE AREA INSETS (IOS NOTCH / HOME INDICATOR) ===== */
 .pb-safe {
   padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
@@ -161,13 +141,6 @@ html.dark .bg-grid-notebook {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
-}
-
-/* ===== HAND-DRAWN CIRCLE ===== */
-.hand-circle {
-  border: 2px solid var(--color-danger);
-  border-radius: 50% 60% 40% 70% / 60% 50% 70% 40%;
-  position: relative;
 }
 
 /* ===== PAPER & NOTE CARD UTILITIES ===== */
@@ -273,3 +246,15 @@ input, select {
 .dark input, .dark select {
   color: #f1f5f9;
 }
+
+.planner-input {
+  max-width: 100%;
+  border: 1px solid #94a3b880;
+  border-radius: .75rem;
+  padding: .625rem;
+  min-height: 44px;
+  background-color: transparent;
+}
+.planner-input option { color: #1e293b; background: white; }
+.planner-details { padding: .75rem; border-radius: .75rem; background: #94a3b814; }
+.planner-details summary { cursor: pointer; font-weight: 600; }

@@ -1,64 +1,33 @@
-import { usePlanner } from '../context/PlannerContext';
-import { useSound } from '../context/SoundContext';
+import {ArrowUpRight} from 'lucide-react'
+import {usePlanner} from '../context/PlannerContext'
+import {getMonthYearKey} from '../utils/formatters'
 
-const Almanac = () => {
-    const { selectedMonth, data, setActiveTab } = usePlanner();
-    const { playClick } = useSound();
-
-    const [year, month] = selectedMonth.split('-').map(Number);
-    const daysInMonth = new Date(year, month, 0).getDate();
-    const firstDay = new Date(year, month - 1, 1).getDay();
-    const startOffset = firstDay === 0 ? 6 : firstDay - 1;
-
-    const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
-    const blanks = Array.from({ length: startOffset }, (_, i) => i);
-
-    const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-
-    const getDayInfo = (day) => {
-        const dateStr = `${selectedMonth}-${String(day).padStart(2, '0')}`;
-        const maturities = (data.maturities || []).filter(m => m.date === dateStr);
-        const hasPending = maturities.some(m => m.status === 'pending');
-        const hasAny = maturities.length > 0;
-        return { hasPending, hasAny };
-    };
-
-    return (
-        <div className="bg-white dark:bg-slate-900/90 rounded-2xl shadow-md p-4 sm:p-6 border border-slate-100 dark:border-slate-800 transition-colors">
-            <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="font-hand font-bold text-base sm:text-lg text-slate-700 dark:text-slate-100">📅 Vencimientos</h3>
-                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide font-sans">
-                    {monthNames[month - 1]} {year}
-                </span>
-            </div>
-
-            <div className="grid grid-cols-7 gap-1 text-center mb-2 font-sans">
-                {['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d, i) => (
-                    <span key={`${d}-${i}`} className="text-[10px] font-bold text-slate-400 dark:text-slate-500 py-1">{d}</span>
-                ))}
-            </div>
-
-            <div className="grid grid-cols-7 gap-1">
-                {blanks.map(b => <div key={`b-${b}`} />)}
-                {days.map(day => {
-                    const { hasPending, hasAny } = getDayInfo(day);
-                    return (
-                        <div
-                            key={day}
-                            className={`
-                                min-h-[36px] sm:min-h-[40px] aspect-square flex items-center justify-center text-xs font-bold cursor-pointer rounded-xl relative transition-all active:scale-95 font-sans tabular-nums
-                                ${hasPending ? 'hand-circle text-red-600 dark:text-red-400' : hasAny ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 font-extrabold' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'}
-                            `}
-                            onClick={() => { playClick(); setActiveTab('calendar'); }}
-                            title={hasAny ? 'Ver vencimientos' : ''}
-                        >
-                            {day}
-                        </div>
-                    );
-                })}
-            </div>
+export default function Almanac() {
+    const {selectedMonth,data,setActiveTab} = usePlanner()
+    const [year,month] = selectedMonth.split('-').map(Number)
+    const start = (new Date(year,month-1,1).getDay()+6)%7
+    const length = new Date(year,month,0).getDate()
+    const now = new Date()
+    const today = getMonthYearKey(now)===selectedMonth ? now.getDate() : null
+    return <section className="panel almanac">
+        <div className="panel-head">
+            <h2>Vencimientos</h2>
+            <button className="subtle" onClick={()=>setActiveTab('calendar')}>Ver agenda <ArrowUpRight size={15}/></button>
         </div>
-    );
-};
-
-export default Almanac;
+        <div className="days">
+            {['Lu','Ma','Mi','Ju','Vi','Sá','Do'].map(day=><small key={day}>{day}</small>)}
+            {Array.from({length},(_,i)=>{
+                const date = selectedMonth+'-'+String(i+1).padStart(2,'0')
+                const bills = data.maturities.filter(m=>m.date===date)
+                const pending = bills.some(m=>m.status==='pending')
+                return <button key={date} style={{gridColumnStart:!i?start+1:undefined}}
+                    aria-current={i+1===today?'date':undefined}
+                    aria-label={date+' · '+bills.length+' vencimientos'}
+                    onClick={()=>setActiveTab('calendar',i+1)}>
+                    <span>{i+1}{!!bills.length && <i className={pending?'':'ok'}/>}</span>
+                </button>
+            })}
+        </div>
+        <div className="day-key"><span><i/>Pendiente</span><span><i className="ok"/>Pagado</span></div>
+    </section>
+}

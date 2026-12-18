@@ -1,0 +1,211 @@
+import { getMonthYearKey } from './formatters.js'
+
+export function defaultDate(month, now = new Date()) {
+    const day = month === getMonthYearKey(now) ? now.getDate() : 1
+    return month + '-' + String(day).padStart(2, '0')
+}
+
+export function lastDate(month) {
+    const [year, number] = month.split('-').map(Number)
+    return month + '-' + new Date(year, number, 0).getDate()
+}
+
+const check = condition => {
+    if (!condition) throw new Error('Datos del planner inválidos')
+}
+const money = value => Number.isFinite(value) && value >= 0
+const cents = value => Math.round(value * 100)
+export function totals({budgets, expenses}) {
+    const spent = expenses.reduce((sum, e) => sum + cents(e.amount), 0)
+    const planned = Object.values(budgets).reduce((sum, value) => sum + cents(value), 0)
+    return {totalExpensesAll:spent / 100, totalBudgeted:planned / 100, difference:(planned - spent) / 100}
+}
+
+export function newId() {
+    return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+}
+
+export function register(data, expense) {
+    check(expense.date?.startsWith(data.monthKey + '-') && validDate(expense.date))
+    check(money(expense.amount) && expense.amount > 0 && expense.description.trim())
+    const entry = {...expense, id:newId()}
+    let maturities = data.maturities
+    if (expense.maturityId) {
+        const bill = maturities.find(m => m.id === expense.maturityId)
+        check(bill?.status === 'pending' && !bill.expenseId)
+        maturities = maturities.map(m => m === bill ? {...m, status:'paid', expenseId:entry.id} : m)
+    }
+    return {...data, maturities, expenses:[entry, ...data.expenses]}
+}
+
+export function removeExpense(data, id) {
+    return {...data, expenses:data.expenses.filter(e => e.id !== id),
+        maturities:data.maturities.map(m => {
+            if (m.expenseId !== id) return m
+            const pending = {...m, status:'pending'}
+            delete pending.expenseId
+            return pending
+        })}
+}
+
+const validDate = date => typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+    && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0,10) === date
+const record = value => value && typeof value === 'object' && !Array.isArray(value)
+const string = value => typeof value === 'string' && value.length > 0
+const monthPattern = /^planner-\d{4}-(0[1-9]|1[0-2])$/
+
+function validateMonth(monthKey, value) {
+    check(monthPattern.test('planner-' + monthKey) && record(value))
+    check(!value.monthKey || value.monthKey === monthKey)
+    const data = {maturities:[], incomes:[], goals:[], ...value, monthKey}
+    for (const list of [data.incomes, data.goals]) {
+        check(Array.isArray(list) && list.every(item => string(item.id) && string(item.name) && money(item.amount) && item.amount > 0))
+        check(new Set(list.map(item => item.id)).size === list.length)
+    }
+    for (const row of [...data.expenses, ...data.maturities]) {
+        if (row.card != null) check(typeof row.card === 'string')
+        if (row.sequence != null) check(string(row.sequence))
+        if (row.goalId) check(row.type === 'savings' && data.goals.some(goal => goal.id === row.goalId))
+    }
+    check(money(data.income) && record(data.budgets) && Object.values(data.budgets).every(money))
+    for (const rows of [data.expenses, data.maturities]) {
+        check(Array.isArray(rows) && rows.every(r => string(r.id) && money(r.amount) && validDate(r.date)))
+        check(new Set(rows.map(r => r.id)).size === rows.length)
+    }
+    // Preserve historic expenses even when the original app stored them in another month.
+    for (const e of data.expenses) {
+        check(string(e.description) && string(e.categoryId) && string(e.type))
+        if (e.maturityId) check(data.maturities.some(m => m.id === e.maturityId && m.expenseId === e.id))
+    }
+    for (const m of data.maturities) {
+        check(string(m.service) && ['pending','paid'].includes(m.status))
+        if (m.expenseId) check(m.status === 'paid' && data.expenses.some(e => e.id === m.expenseId && e.maturityId === m.id))
+    }
+    return data
+}
+
+export function readMonth(db, monthKey) {
+    const raw = db.getItem('planner-' + monthKey)
+    const value = raw === null ? {income:0, budgets:{}, expenses:[]} : JSON.parse(raw)
+    return {raw, data:validateMonth(monthKey, value)}
+}
+
+export function saveMonth(db, snapshot, next) {
+    const key = 'planner-' + snapshot.data.monthKey
+    const data = validateMonth(snapshot.data.monthKey, next)
+    check(db.getItem(key) === snapshot.raw)
+    const raw = JSON.stringify(data)
+    db.setItem(key, raw)
+    return {raw, data}
+}
+
+export function validateCategories(value) {
+    check(Array.isArray(value) && value.length && value.every(c => string(c.id) && string(c.name) && string(c.color)))
+    return value
+}
+
+export function backup(db) {
+    const entries = {}
+    for (let i = 0; i < db.length; i++) {
+        const key = db.key(i)
+        if (monthPattern.test(key) || key === 'planner-categories' || key === 'planner-cards') entries[key] = JSON.parse(db.getItem(key))
+    }
+    return {version:1, entries}
+}
+
+export function restore(db, copy) {
+    check(copy?.version === 1 && record(copy.entries))
+    const entries = Object.entries(copy.entries)
+    check(entries.length)
+    for (const [key, value] of entries) {
+        if (key === 'planner-cards') validateCards(value)
+        else if (key === 'planner-categories') validateCategories(value)
+        else {
+            check(monthPattern.test(key))
+            validateMonth(key.slice(8), value)
+        }
+    }
+    writeEntries(db, entries)
+}
+
+function writeEntries(db, entries) {
+    const previous = new Map()
+    try {
+        for (const [key, value] of entries) {
+            const before = db.getItem(key)
+            db.setItem(key, JSON.stringify(value))
+            previous.set(key, before)
+        }
+    } catch (error) {
+        for (const [key, raw] of [...previous].reverse()) {
+            if (raw === null) db.removeItem(key)
+            else db.setItem(key, raw)
+        }
+        throw error
+    }
+}
+
+export function validateCards(cards) {
+    check(Array.isArray(cards) && cards.every(string) && new Set(cards).size === cards.length)
+    return cards
+}
+
+export function shiftMonth(key, offset) {
+    const [year, month] = key.split('-').map(Number)
+    return getMonthYearKey(new Date(year, month - 1 + offset, 1))
+}
+
+export const sumAmounts = rows => rows.reduce((sum, row) => sum + cents(row.amount), 0) / 100
+
+export function balances(data) {
+    const income = cents(data.income) + cents(sumAmounts(data.incomes || []))
+    const available = income - cents(sumAmounts(data.expenses))
+    const pending = sumAmounts(data.maturities.filter(m => m.status === 'pending'))
+    return {income:income / 100, available:available / 100, pending, projected:(available - cents(pending)) / 100}
+}
+
+export function copyBudgets(db, data) {
+    const previous = readMonth(db, shiftMonth(data.monthKey, -1)).data
+    return {...data, budgets:{...previous.budgets, ...data.budgets}}
+}
+
+export function editExpense(data, id, fields) {
+    const original = data.expenses.find(e => e.id === id)
+    check(original && fields.date.startsWith(data.monthKey + '-') && validDate(fields.date))
+    check(money(fields.amount) && fields.amount > 0 && fields.description.trim())
+    const {amount, description, date, type, categoryId, goalId, card} = fields
+    const updated = {...original, amount, description, date, type, categoryId, goalId, card}
+    return {...data, expenses:data.expenses.map(e => e.id === id ? updated : e)}
+}
+
+export function schedule(expense, mode, count) {
+    check(['monthly','installments'].includes(mode) && Number.isInteger(count) && count >= 2 && count <= 60)
+    const split = mode === 'installments'
+    const total = cents(expense.amount)
+    check(!expense.maturityId && !expense.goalId && (!split || (expense.card && total >= count)))
+    const seriesId = newId()
+    return Array.from({length:count}, (_, i) => {
+        const month = shiftMonth(expense.date.slice(0,7), i)
+        const date = [month + expense.date.slice(7), lastDate(month)].sort()[0]
+        const amount = split ? (Math.floor(total / count) + Number(i < total % count)) / 100 : expense.amount
+        return {...expense, date, amount, seriesId, sequence:(split ? 'Cuota ' : 'Mes ') + (i + 1) + '/' + count}
+    })
+}
+
+// Prepare every affected month before writing. Future payments remain pending.
+export function saveSchedule(db, snapshot, expense, mode, count) {
+    const [first, ...future] = schedule(expense, mode, count)
+    const changes = [[snapshot, register(snapshot.data, first)]]
+    for (const item of future) {
+        const next = readMonth(db, item.date.slice(0,7))
+        const bill = {...item, id:newId(), service:item.description, status:'pending'}
+        changes.push([next, {...next.data, maturities:[...next.data.maturities, bill]}])
+    }
+    const entries = changes.map(([before, after]) => {
+        const key = 'planner-' + before.data.monthKey
+        check(db.getItem(key) === before.raw)
+        return [key, validateMonth(before.data.monthKey, after)]
+    })
+    writeEntries(db, entries)
+    return {data:entries[0][1], raw:JSON.stringify(entries[0][1])}
+}
