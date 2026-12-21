@@ -6,11 +6,13 @@
 alter table public.notification_preferences
   add column if not exists last_test_email_at timestamptz;
 
--- Mantenemos privilegios mínimos explícitos: authenticated no puede alterar last_test_email_at.
+-- Mantenemos privilegios mínimos explícitos: authenticated incluye user_id en UPDATE
+-- para permitir el ON CONFLICT (user_id) DO UPDATE generado por PostgREST .upsert()
+-- (protegido por RLS with check user_id = auth.uid()), sin acceso a last_test_email_at.
 revoke all on public.notification_preferences from public, anon, authenticated;
 grant select,
   insert (user_id, email_due_alerts, days_before, timezone),
-  update (email_due_alerts, days_before, timezone)
+  update (user_id, email_due_alerts, days_before, timezone)
   on public.notification_preferences to authenticated;
 
 drop policy if exists notification_preferences_select on public.notification_preferences;
