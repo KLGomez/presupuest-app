@@ -21,13 +21,16 @@ Esta app te da un lugar centralizado para registrar, clasificar y anticipar todo
 
 | Funcionalidad | Descripción |
 |---|---|
-| 💸 **Registro de gastos** | Registrá gastos con monto, categoría, tipo y fecha |
-| 🗂️ **Clasificación por categorías** | Organizá por Vivienda, Alimentación, Transporte, y más |
-| 📅 **Calendario de vencimientos** | Visualizá vencimientos en un calendario mensual interactivo |
+| 💸 **Registro de gastos y medios de pago** | Registrá gastos con monto, categoría, tipo, fecha y medio de pago (efectivo, transferencia, QR, débito, crédito o débito automático) |
+| 🔎 **Buscador y filtros combinados** | Filtrá movimientos sin importar tildes ni mayúsculas por concepto, categoría, tarjeta o persona en espacios familiares |
+| 🗂️ **Categorías y tarjetas** | Organizá por categorías base o personalizadas (editables y eliminables) y alias de tarjeta editables sin guardar números |
+| 📅 **Calendario y vencimientos recurrentes** | Visualizá vencimientos en calendario interactivo, editalos, programalos mensualmente (2 a 60 meses) o eliminá toda la serie pendiente |
+| 🔔 **Recordatorios configurables** | Configurá «Cargá tus gastos de hoy» (hora, frecuencia y días personalizados) y avisos anticipados de vencimientos (0 a 7 días) |
 | 🔄 **Conversión de vencimientos** | Convertí un vencimiento directamente en un gasto registrado |
-| 💾 **Persistencia local** | En modo local los datos se guardan en `localStorage` por mes |
-| 📊 **Gráfico de distribución** | Visualizá la distribución de gastos con un gráfico de dona en colores pastel |
-| 📧 **Avisos por correo** | Recordatorios diarios opcionales de vencimientos pendientes (0, 1 o 3 días antes) |
+| 📲 **App descargable (PWA)** | Popup y guía con estética Horizon para instalarla en celular o escritorio, disponible también en el menú de cuenta y la portada |
+| 💾 **Persistencia local y nube** | Funciona offline en `localStorage` por mes o sincronizada en Supabase con auto-merge por mes |
+| 📊 **Gráfico de distribución** | Visualizá la distribución de gastos con un gráfico de dona y reportes anuales exportables a Excel/PDF |
+| 📧 **Avisos por correo** | Recordatorios diarios opcionales de vencimientos pendientes (0, 1 o 3 días antes) aunque la app esté cerrada |
 
 ---
 
@@ -86,36 +89,47 @@ La aplicación estará disponible en `http://localhost:5173`
 ```
 ├── src/
 │   ├── components/
-│   │   ├── Account.jsx       # Cuenta Supabase y selector de espacios
-│   │   ├── Almanac.jsx       # Widget compacto de vencimientos
-│   │   ├── Backup.jsx        # Exportación e importación de copias JSON
-│   │   ├── BottomNav.jsx     # Barra de navegación inferior móvil
-│   │   ├── BudgetPlanner.jsx # Planificación por categorías e ingresos
-│   │   ├── Calendar.jsx      # Calendario de vencimientos
-│   │   ├── Dashboard.jsx     # Vista principal del tablero
-│   │   ├── ExpenseTracker.jsx# Formulario y lista de gastos/cuotas
-│   │   ├── Header.jsx        # Cabecera con navegación de meses y herramientas
-│   │   ├── MonthlyTools.jsx  # Otros ingresos, metas, tarjetas y categorías
-│   │   ├── Reminders.jsx     # Avisos de vencimientos próximos
-│   │   ├── Reports.jsx       # Informes anuales y comparativas
-│   │   └── ui/
-│   │       └── NoteCard.jsx  # Contenedor visual de tarjetas
+│   │   ├── account/
+│   │   │   ├── AccountBanners.jsx  # Banners de error, invitaciones, migración y conflicto
+│   │   │   ├── AuthLoginForm.jsx   # Botón Google OAuth PKCE y acceso por correo
+│   │   │   └── FamilyPeople.jsx    # Integrantes e invitaciones de espacios familiares
+│   │   ├── Account.jsx             # Cuenta Supabase, selector de espacios y opción de instalación
+│   │   ├── Almanac.jsx             # Widget compacto de vencimientos
+│   │   ├── Backup.jsx              # Exportación e importación de copias JSON
+│   │   ├── BottomNav.jsx           # Barra de navegación inferior móvil
+│   │   ├── BudgetPlanner.jsx       # Planificación por categorías e ingresos
+│   │   ├── Calendar.jsx            # Calendario, edición y vencimientos recurrentes
+│   │   ├── Dashboard.jsx           # Vista principal del tablero (con carga diferida)
+│   │   ├── ExpenseTracker.jsx      # Formulario, medios de pago, cuotas y búsqueda/filtros
+│   │   ├── Header.jsx              # Cabecera con navegación de meses y herramientas
+│   │   ├── InstallPrompt.jsx       # Popup flotante no invasivo de instalación PWA (Horizon)
+│   │   ├── Landing.jsx             # Portada pública, acceso y capacidades instalables
+│   │   ├── MonthlyTools.jsx        # Otros ingresos, metas, tarjetas y categorías editables
+│   │   ├── Reminders.jsx           # Recordatorios configurables en dispositivo y por correo
+│   │   └── Reports.jsx             # Informes anuales y comparativas
 │   ├── context/
-│   │   ├── PlannerContext.jsx# Estado global y persistencia
-│   │   └── ThemeContext.jsx  # Modo claro/oscuro
+│   │   ├── FeedbackContext.jsx     # Toasts no bloqueantes y ConfirmDialog accesible
+│   │   ├── PlannerContext.jsx      # Estado global y persistencia
+│   │   ├── PwaInstallContext.jsx   # Detección standalone, beforeinstallprompt y guía de instalación
+│   │   └── ThemeContext.jsx        # Modo claro/oscuro
 │   ├── utils/
-│   │   ├── constants.js      # Categorías y tipos de gasto
-│   │   ├── exportReports.js  # Exportación local a Excel y PDF
-│   │   ├── formatters.js     # Formateo de moneda y fechas
-│   │   ├── planner.js        # Validación, balances, series y respaldos
-│   │   ├── reports.js        # Resúmenes anuales y proyección de cierre
-│   │   ├── supabase.js       # Cliente y API de Supabase
-│   │   └── sync.js           # Almacén de borradores, conflictos y avisos
-│   └── shell.css             # Sistema visual Horizon y responsive
-├── api/                      # Funciones serverless (cron y correo de prueba Gmail SMTP)
-├── supabase/migrations/      # Esquema SQL, triggers y políticas RLS
-├── planner.test.js           # Pruebas de reglas, informes y exportación
-└── cloud.test.js             # Pruebas de sincronización y políticas SQL (PGlite)
+│   │   ├── auth.js                 # Helpers OAuth PKCE, espacios por defecto e invitaciones
+│   │   ├── constants.js            # Categorías, tipos de gasto y medios de pago
+│   │   ├── exportReports.js        # Exportación local a Excel (.xlsx) y PDF
+│   │   ├── formatters.js           # Formateo de moneda y fechas
+│   │   ├── planner.js              # Validación, balances, series, edición y respaldos
+│   │   ├── pwa.js                  # Detección de instalación PWA, plataforma y cooldown
+│   │   ├── reminders.js            # Preferencias, horarios, frecuencias y deduplicación diaria
+│   │   ├── reports.js              # Resúmenes anuales y proyección de cierre
+│   │   ├── supabase.js             # Cliente y API de Supabase
+│   │   ├── sync.js                 # Borradores aislados, auto-merge por clave y ventana de avisos
+│   │   └── xlsx.js                 # Generador OOXML (.xlsx) liviano sobre fflate
+│   └── shell.css                   # Sistema visual Horizon, responsive, toasts y popups
+├── api/                            # Funciones serverless (cron y correo de prueba Gmail SMTP)
+├── supabase/migrations/            # Esquema SQL, triggers, endurecimiento y políticas RLS
+├── api.test.js                     # Pruebas del handler serverless de recordatorios por correo
+├── planner.test.js                 # Pruebas de reglas, series, informes y exportación
+└── cloud.test.js                   # Pruebas de sync/auto-merge, auth, reminders, PWA y SQL (PGlite)
 ```
 
 ---
@@ -133,6 +147,11 @@ La aplicación estará disponible en `http://localhost:5173`
 - [x] Exportación a Excel y PDF
 - [x] Modo oscuro
 - [x] PWA offline y sincronización opcional en Supabase
+- [x] Vencimientos recurrentes mensuales y eliminación de series pendientes
+- [x] Recordatorios configurables («Cargá tus gastos de hoy» y anticipación de vencimientos)
+- [x] Medios de pago, buscador y filtros combinados en movimientos
+- [x] Edición y borrado de tarjetas y categorías personalizadas
+- [x] Popup y guía de instalación PWA con estética Horizon
 - [ ] Soporte multi-moneda
 
 ---
@@ -159,11 +178,12 @@ Desarrollado por **Katherine Gómez**
 
 ## Plan y movimientos
 
-- En **Plan**, cargá el ingreso principal, otras fuentes de ingresos y metas mensuales. Las categorías y los alias de tarjeta se comparten entre meses. No guardes números de tarjeta.
+- En **Planificación**, cargá el ingreso principal, otras fuentes de ingresos y metas mensuales. Las categorías y los alias de tarjeta se comparten entre meses: podés editarlos o quitar tarjetas y categorías personalizadas en cualquier momento (sin guardar números de tarjeta).
 - **Completar presupuestos** toma solo categorías sin asignar del mes anterior. Un cero explícito se respeta. Borrá el importe para volver a dejar el campo sin asignar.
-- En **Nuevo gasto**, elegí **Ahorro** como tipo para vincular el aporte a una meta mensual. Quitar la meta conserva los movimientos.
-- Para repetir un gasto, ingresá el monto mensual. Para cuotas, elegí una tarjeta e ingresá el precio total financiado. El plazo es de 2 a 60 meses, incluido el actual. Los centavos sobrantes se reparten entre las primeras cuotas.
-- El primer importe queda registrado en el mes elegido. Los siguientes aparecen pendientes en el calendario del mismo día o del último día disponible. Confirmá cada pago al realizarlo. La edición y la eliminación afectan únicamente al movimiento seleccionado.
+- En **Nuevo gasto**, elegí **Medio de pago** (efectivo, transferencia, QR/billetera virtual, débito, crédito o débito automático) y, si es **Ahorro**, vinculá el aporte a una meta mensual. Quitar la meta conserva los movimientos.
+- La lista de movimientos incluye **buscador sin distinción de tildes** y filtros combinados por categoría, tarjeta y persona (en espacios familiares), mostrando conteo y subtotal filtrado.
+- En **Calendario**, podés **editar** vencimientos pendientes (servicio, monto, tipo y fecha dentro del mes) o programarlos como **recurrentes mensuales** (de 2 a 60 meses, ajustando automáticamente fin de mes) y usar **Eliminar serie** para quitar los pagos pendientes desde ese mes en adelante.
+- Para repetir un gasto o comprar en cuotas, elegí frecuencia mensual o cuotas con tarjeta (2 a 60 meses, incluido el actual). Los centavos sobrantes se reparten entre las primeras cuotas. El primer importe queda registrado en el mes elegido y los siguientes quedan pendientes en el calendario.
 - El saldo disponible mensual resta los gastos y aportes de los ingresos cargados. El proyectado también resta vencimientos pendientes. No hay arrastre de saldo ni conexión con el banco.
 
 ## Informes
@@ -180,10 +200,11 @@ Al abrir la aplicación sin sesión se muestra una portada informativa con el re
 
 - **Migración inicial.** Desde el mismo navegador y origen de tus datos, abrí tu espacio personal vacío y elegí **Copiar mis datos locales a la nube**. El original se conserva y evoluciona por separado. Para migrar desde otra dirección, exportá el JSON desde el sitio anterior y restauralo en el espacio elegido.
 - **Familia.** El titular puede crear invitaciones de un solo uso (vencen en 72 h) con enlace compartible o restringidas al **correo de Google** del familiar, revocar invitaciones pendientes o agregar/quitar integrantes manualmente por ID de cuenta. Cada cuenta puede tener un espacio propio de cada tipo y participar en varios espacios compartidos (hasta 12 integrantes adicionales por familia). Todos pueden leer y editar el presupuesto familiar (mostrando quién cargó cada movimiento nuevo). Solo el titular administra integrantes y restaura versiones históricas.
-- **Sincronización.** Los cambios se agrupan tras una pausa al editar. La app consulta la revisión cada 30 segundos mientras está visible, al recuperar el foco o la conexión y al pulsar **Sincronizar ahora**. Tras un corte, los cambios pendientes quedan en el navegador bajo una clave por cuenta y espacio. Esperá la indicación de sincronización antes de cerrar. En caso de conflicto, descargá el JSON del borrador antes de elegir la versión completa que querés conservar. No se fusionan movimientos automáticamente.
+- **Sincronización.** Los cambios se agrupan tras una pausa al editar. La app consulta la revisión cada 30 segundos mientras está visible, al recuperar el foco o la conexión y al pulsar **Sincronizar ahora**. Tras un corte, los cambios pendientes quedan en el navegador bajo una clave por cuenta y espacio (si un borrador se corrompe, se resguarda en cuarentena y se recarga la copia válida de la nube). Cuando dos dispositivos editan meses o claves distintos, `spaceStore` realiza **auto-merge** sin conflicto; si ambos modifican la misma clave o se reemplazó el espacio completo, aparece el estado de conflicto para elegir qué versión conservar.
 - **Privacidad.** Los datos locales y borradores pendientes no están cifrados en el navegador. Cerrar sesión no los elimina. Usá un perfil privado en equipos compartidos. Revocar un acceso no borra archivos descargados o copias que ya estén fuera del servidor.
 - **Historial.** Cada espacio guarda hasta 20 estados anteriores de los datos en la misma base. La restauración reemplaza el contenido del espacio, sin cambiar integrantes. Mantené también una copia JSON independiente. El límite por espacio es de 4 000 000 bytes de JSON en PostgreSQL.
-- **Vencimientos.** El aviso diario opcional del navegador funciona con la app abierta y consulta el espacio visible desde hoy hasta tres días después. Si iniciás sesión, también podés activar un resumen diario opcional por correo (0, 1 o 3 días antes) desde la campana de avisos. No hay notificaciones push en segundo plano.
+- **Recordatorios y vencimientos.** Desde la campana podés configurar en el dispositivo el recordatorio **«Cargá tus gastos de hoy»** (hora, frecuencia y días personalizados, con prueba inmediata) y el aviso de vencimientos próximos con ventana de **0, 1, 2, 3, 5 o 7 días** (funcionan con la app abierta, con respaldo toast si no hay permiso de notificación). Si iniciás sesión, también podés activar un resumen diario opcional por correo (0, 1 o 3 días antes) que llega aunque la app esté cerrada.
+- **Instalación PWA.** Cuando la app no está instalada, muestra un popup no invasivo con estética Horizon (descartable por 14 días), ofrece **Instalar aplicación** en el menú de cuenta (tanto en modo local como con sesión) y cuenta con una tarjeta y acceso directo en la portada. Si ya está abierta como app instalada (`standalone`), estos avisos se ocultan automáticamente.
 
 ### Configuración de infraestructura
 
