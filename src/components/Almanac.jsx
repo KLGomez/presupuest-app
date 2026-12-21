@@ -22,7 +22,7 @@ export default function Almanac() {
                 const pending = bills.some(m=>m.status==='pending')
                 return <button key={date} style={{gridColumnStart:!i?start+1:undefined}}
                     aria-current={i+1===today?'date':undefined}
-                    aria-label={date+' · '+bills.length+' vencimientos'}
+                    aria-label={date+' · '+bills.length+(bills.length===1?' vencimiento':' vencimientos')}
                     onClick={()=>setActiveTab('calendar',i+1)}>
                     <span>{i+1}{!!bills.length && <i className={pending?'':'ok'}/>}</span>
                 </button>

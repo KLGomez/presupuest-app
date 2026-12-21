@@ -6,15 +6,14 @@
 :root {
   --font-sans: 'Nunito', system-ui, -apple-system, sans-serif;
   --font-hand: var(--font-sans);
-  --color-primary: #6366f1;
-  --color-primary-hover: #4f46e5;
+  --color-primary: #087965;
+  --color-primary-hover: #066252;
   --color-danger: #ef4444;
   --color-success: #10b981;
   --color-warning: #f59e0b;
-  --color-bg-app: #f8f6f2;
-  --color-text-main: #1e293b;
-  --color-text-muted: #64748b;
-  --color-cream: #fbfaf5;
+  --color-bg-app: #f5f7f9;
+  --color-text-main: #162432;
+  --color-text-muted: #617182;
 
   /* Categorías (Paleta pastel suave para libreta analógica) */
   --color-category-food: #f87171;
@@ -36,10 +35,9 @@
 }
 
 .dark {
-  --color-bg-app: #090d16;
-  --color-text-main: #f1f5f9;
-  --color-text-muted: #94a3b8;
-  --color-cream: #0f172a;
+  --color-bg-app: #0b121b;
+  --color-text-main: #f2f6fc;
+  --color-text-muted: #a2b1c4;
 
   /* Categorías con contraste y nitidez optimizados para Dark Mode */
   --color-category-food: #fb7185;
@@ -81,9 +79,13 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* Evitar selección accidental solo en controles interactivos */
+button, summary {
   user-select: none;
   -webkit-user-select: none;
-  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 /* Permitir selección en inputs y datos editables */
@@ -143,48 +145,6 @@ button, a, input, select {
   font-variant-numeric: tabular-nums;
 }
 
-/* ===== PAPER & NOTE CARD UTILITIES ===== */
-.bg-cream {
-  background-color: var(--color-cream, #fbfaf5);
-}
-
-.paper-shadow {
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.04),
-    0 4px 12px rgba(45, 35, 20, 0.06),
-    0 12px 24px -6px rgba(45, 35, 20, 0.08);
-}
-
-.dark .paper-shadow {
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.2),
-    0 4px 12px rgba(0, 0, 0, 0.3),
-    0 12px 24px -6px rgba(0, 0, 0, 0.4);
-}
-
-.tape-top {
-  position: absolute;
-  top: -12px;
-  left: 50%;
-  transform: translateX(-50%) rotate(-1deg);
-  width: 88px;
-  height: 24px;
-  background-color: rgba(254, 243, 199, 0.65);
-  backdrop-filter: blur(1px);
-  border-left: 2px dashed rgba(180, 160, 120, 0.35);
-  border-right: 2px dashed rgba(180, 160, 120, 0.35);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-  z-index: 10;
-  pointer-events: none;
-}
-
-.dark .tape-top {
-  background-color: rgba(245, 158, 11, 0.2);
-  border-left: 2px dashed rgba(217, 119, 6, 0.35);
-  border-right: 2px dashed rgba(217, 119, 6, 0.35);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-}
-
 /* ===== CURRENCY INPUT (NUNITO BOLD / TABULAR) ===== */
 .input-currency-wrapper {
   position: relative;
@@ -230,21 +190,23 @@ button, a, input, select {
 .dark ::-webkit-scrollbar-thumb:hover { background: #475569; }
 
 /* ===== ELEMENT RESETS ===== */
-button {
-  cursor: pointer;
-  border: none;
-  font-family: inherit;
-  font-weight: 500;
-  transition: all 0.2s;
-}
+@layer base {
+  button {
+    cursor: pointer;
+    border: none;
+    font-family: inherit;
+    font-weight: 500;
+    transition: all 0.2s;
+  }
 
-input, select {
-  font-family: inherit;
-  font-size: 1rem;
-  color: var(--color-text-main);
-}
-.dark input, .dark select {
-  color: #f1f5f9;
+  input, select {
+    font-family: inherit;
+    font-size: 1rem;
+    color: var(--color-text-main);
+  }
+  .dark input, .dark select {
+    color: #f1f5f9;
+  }
 }
 
 .planner-input {

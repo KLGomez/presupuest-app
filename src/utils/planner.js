@@ -211,3 +211,89 @@ export function saveSchedule(db, snapshot, expense, mode, count) {
     writeEntries(db, entries)
     return {data:entries[0][1], raw:JSON.stringify(entries[0][1])}
 }
+
+export function editMaturity(data, id, fields) {
+    const original = data.maturities.find(m => m.id === id)
+    check(original && original.status === 'pending' && !original.expenseId)
+    const service = typeof fields.service === 'string' ? fields.service.trim() : ''
+    check(fields.date?.startsWith(data.monthKey + '-') && validDate(fields.date))
+    check(money(fields.amount) && fields.amount > 0 && string(service) && string(fields.type))
+    const updated = {
+        ...original,
+        service,
+        amount: fields.amount,
+        date: fields.date,
+        type: fields.type,
+    }
+    return { ...data, maturities: data.maturities.map(m => m.id === id ? updated : m) }
+}
+
+export function removeSeriesPending(db, startMonthKey, seriesId) {
+    check(monthPattern.test('planner-' + startMonthKey) && string(seriesId))
+    const keys = []
+    for (let i = 0; i < db.length; i++) {
+        const key = db.key(i)
+        if (key && monthPattern.test(key) && key.slice(8) >= startMonthKey) keys.push(key)
+    }
+    keys.sort()
+    const entries = []
+    let removedCount = 0
+    let current = null
+    for (const key of keys) {
+        const monthKey = key.slice(8)
+        const before = readMonth(db, monthKey)
+        const kept = before.data.maturities.filter(
+            m => !(m.seriesId === seriesId && m.status === 'pending' && !m.expenseId)
+        )
+        const diff = before.data.maturities.length - kept.length
+        if (diff > 0) {
+            check(db.getItem(key) === before.raw)
+            const nextData = validateMonth(monthKey, { ...before.data, maturities: kept })
+            entries.push([key, nextData])
+            removedCount += diff
+            if (monthKey === startMonthKey) {
+                current = { raw: JSON.stringify(nextData), data: nextData }
+            }
+        }
+    }
+    if (entries.length) writeEntries(db, entries)
+    return { removedCount, current }
+}
+
+export function renameCardInDb(db, snapshot, oldName, newName) {
+    const trimmed = typeof newName === 'string' ? newName.trim() : ''
+    check(string(oldName) && string(trimmed) && !/\d/.test(trimmed))
+    check(snapshot.cards.includes(oldName))
+    check(trimmed !== oldName)
+    check(!snapshot.cards.some(c => c !== oldName && c.toLowerCase() === trimmed.toLowerCase()))
+    check(db.getItem('planner-cards') === snapshot.cardRaw)
+
+    const nextCards = validateCards(snapshot.cards.map(c => c === oldName ? trimmed : c))
+    const keys = []
+    for (let i = 0; i < db.length; i++) {
+        const key = db.key(i)
+        if (key && monthPattern.test(key)) keys.push(key)
+    }
+    const entries = [['planner-cards', nextCards]]
+    let current = null
+    for (const key of keys) {
+        const monthKey = key.slice(8)
+        const before = readMonth(db, monthKey)
+        const hasExpense = before.data.expenses.some(e => e.card === oldName)
+        const hasMaturity = before.data.maturities.some(m => m.card === oldName)
+        if (hasExpense || hasMaturity) {
+            check(db.getItem(key) === before.raw)
+            const nextData = validateMonth(monthKey, {
+                ...before.data,
+                expenses: before.data.expenses.map(e => e.card === oldName ? { ...e, card: trimmed } : e),
+                maturities: before.data.maturities.map(m => m.card === oldName ? { ...m, card: trimmed } : m),
+            })
+            entries.push([key, nextData])
+            if (monthKey === snapshot.data.monthKey) {
+                current = { raw: JSON.stringify(nextData), data: nextData }
+            }
+        }
+    }
+    writeEntries(db, entries)
+    return { cards: nextCards, cardRaw: JSON.stringify(nextCards), current }
+}

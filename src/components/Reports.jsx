@@ -1,10 +1,11 @@
 import {useMemo, useState} from 'react'
 import {usePlanner} from '../context/PlannerContext'
+import {useFeedback} from '../context/FeedbackContext'
 import {annualReport, labels, metrics} from '../utils/reports'
 import {formatCurrency as money} from '../utils/formatters'
 import {downloadReport} from '../utils/exportReports'
 
-const series = {income:'bg-indigo-500', spending:'bg-orange-400', savings:'bg-emerald-500'}
+const series = {income:'bg-blue-600', spending:'bg-orange-400', savings:'bg-emerald-500'}
 const percent = n => n.toLocaleString('es-AR',{style:'percent',maximumFractionDigits:1})
 const card = 'rounded-2xl bg-white dark:bg-slate-900 shadow-sm p-3 sm:p-6 min-w-0'
 const title = 'font-hand text-xl font-bold mb-3'
@@ -45,17 +46,18 @@ function History({report,select}) {
 
 export default function Reports() {
     const {setSelectedMonth,categories,data,db} = usePlanner()
+    const {toast} = useFeedback()
     const report = useMemo(()=>annualReport(db,data.monthKey,categories),[data,categories,db])
     const [compare,setCompare] = useState(report.previous.key)
     const [busy,setBusy] = useState('')
     const {months,year,current,previous,recorded,total,distribution} = report
     const options = previous.key.startsWith(year) ? months : [previous,...months]
-    const other = options.find(m=>m.key===compare)
+    const other = options.find(m=>m.key===compare) || previous
     const errors = months.filter(m=>m.state==='Error de lectura')
     async function download(type) {
         setBusy(type)
         try { await downloadReport(report,type) }
-        catch {window.alert('No se pudo crear el archivo. Volvé a intentarlo.')}
+        catch {toast('No se pudo crear el archivo. Volvé a intentarlo.', { tone: 'error' })}
         finally {setBusy('')}
     }
     return <div className="space-y-5 font-sans text-sm tabular-nums">

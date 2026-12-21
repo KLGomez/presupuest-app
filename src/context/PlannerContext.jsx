@@ -1,7 +1,8 @@
 import { createContext, useEffect, useState, useContext } from 'react'
 import { CATEGORIES } from '../utils/constants'
 import { getMonthYearKey } from '../utils/formatters'
-import { copyBudgets, editExpense, validateCards, saveSchedule, newId, readMonth, saveMonth, register, removeExpense, validateCategories } from '../utils/planner'
+import { copyBudgets, editExpense, editMaturity as editMaturityData, validateCards, saveSchedule, newId, readMonth, saveMonth, register, removeExpense, removeSeriesPending, renameCardInDb, validateCategories } from '../utils/planner'
+import { useFeedback } from './FeedbackContext'
 
 const PlannerContext = createContext()
 
@@ -18,6 +19,7 @@ function load(db,monthKey) {
 }
 
 export const PlannerProvider = ({ children, db, author = '' }) => {
+    const { toast } = useFeedback()
     const [snapshot, setSnapshot] = useState(() => load(db,getMonthYearKey(new Date())))
     const [calendarDay, setCalendarDay] = useState(null)
     const [activeTab, changeTab] = useState('dashboard')
@@ -47,7 +49,7 @@ export const PlannerProvider = ({ children, db, author = '' }) => {
             setSnapshot({...snapshot, ...saved})
             return true
         } catch {
-            window.alert('No se guardó el cambio. Revisá los datos y el espacio disponible. Si modificaste el mes en otra pestaña, recargá la página.')
+            toast('No se guardó el cambio. Revisá los datos y el espacio disponible. Si modificaste el mes en otra pestaña, recargá la página.', { tone: 'error' })
             return false
         }
     }
@@ -59,7 +61,7 @@ export const PlannerProvider = ({ children, db, author = '' }) => {
         const name = label.trim()
         const options = snapshot[kind]
         if (!name || options.some(o => (category ? o.name : o).toLowerCase() === name.toLowerCase())) {
-            window.alert('Elegí un nombre único.')
+            toast('Elegí un nombre único.', { tone: 'error' })
             return false
         }
         const next = [...options, category ? {id:newId(), name, color} : name]
@@ -70,13 +72,98 @@ export const PlannerProvider = ({ children, db, author = '' }) => {
             setSnapshot({...snapshot, [kind]:next, [rawKey]:raw})
             return true
         } catch {
-            window.alert('No se pudo guardar. Revisá el almacenamiento y recargá la página.')
+            toast('No se pudo guardar. Revisá el almacenamiento y recargá la página.', { tone: 'error' })
             return false
         }
     }
 
+    function updateCategory(id, name, color) {
+        if (snapshot.blocked) return false
+        const trimmed = name.trim()
+        if (!trimmed || snapshot.categories.some(c => c.id !== id && c.name.toLowerCase() === trimmed.toLowerCase())) {
+            toast('Elegí un nombre único.', { tone: 'error' })
+            return false
+        }
+        const next = snapshot.categories.map(c => c.id === id ? { ...c, name: trimmed, color: color || c.color } : c)
+        try {
+            if (db.getItem('planner-categories') !== snapshot.categoryRaw) throw new Error()
+            const raw = JSON.stringify(next)
+            db.setItem('planner-categories', raw)
+            setSnapshot({ ...snapshot, categories: next, categoryRaw: raw })
+            return true
+        } catch {
+            toast('No se pudo actualizar la categoría. Revisá el almacenamiento y recargá la página.', { tone: 'error' })
+            return false
+        }
+    }
+
+    function removeCategory(id) {
+        if (snapshot.blocked) return false
+        if (CATEGORIES.some(c => c.id === id) || snapshot.categories.length <= 1) {
+            toast('No se pueden eliminar categorías base.', { tone: 'error' })
+            return false
+        }
+        const next = snapshot.categories.filter(c => c.id !== id)
+        try {
+            if (db.getItem('planner-categories') !== snapshot.categoryRaw) throw new Error()
+            const raw = JSON.stringify(next)
+            db.setItem('planner-categories', raw)
+            setSnapshot({ ...snapshot, categories: next, categoryRaw: raw })
+            return true
+        } catch {
+            toast('No se pudo eliminar la categoría. Revisá el almacenamiento y recargá la página.', { tone: 'error' })
+            return false
+        }
+    }
+
+    function renameCard(oldName, newName) {
+        if (snapshot.blocked) return false
+        try {
+            const result = renameCardInDb(db, snapshot, oldName, newName)
+            setSnapshot({
+                ...snapshot,
+                cards: result.cards,
+                cardRaw: result.cardRaw,
+                ...(result.current || {}),
+            })
+            return true
+        } catch {
+            toast('No se pudo renombrar la tarjeta. Usá un alias único sin números.', { tone: 'error' })
+            return false
+        }
+    }
+
+    function removeCard(name) {
+        if (snapshot.blocked) return false
+        const next = snapshot.cards.filter(c => c !== name)
+        try {
+            if (db.getItem('planner-cards') !== snapshot.cardRaw) throw new Error()
+            const raw = JSON.stringify(next)
+            db.setItem('planner-cards', raw)
+            setSnapshot({ ...snapshot, cards: next, cardRaw: raw })
+            return true
+        } catch {
+            toast('No se pudo quitar la tarjeta. Revisá el almacenamiento y recargá la página.', { tone: 'error' })
+            return false
+        }
+    }
+
+    function deleteSeriesPending(seriesId) {
+        if (snapshot.blocked) return 0
+        try {
+            const result = removeSeriesPending(db, selectedMonth, seriesId)
+            if (result.current) {
+                setSnapshot({ ...snapshot, ...result.current })
+            }
+            return result.removedCount
+        } catch {
+            toast('No se pudo eliminar la serie pendiente. Revisá los meses futuros y recargá la página.', { tone: 'error' })
+            return 0
+        }
+    }
+
     const value = {
-        db, cards:snapshot.cards, addOption,
+        db, cards:snapshot.cards, addOption, updateCategory, removeCategory, renameCard, removeCard,
         copyPrevious: () => commit(data => copyBudgets(db, data)),
         addItem: (key, name, amount) => commit(data => ({
             ...data, [key]:[...data[key], {id:newId(), name:name.trim(), amount}]
@@ -86,6 +173,8 @@ export const PlannerProvider = ({ children, db, author = '' }) => {
             expenses:key === 'goals' ? data.expenses.map(e => e.goalId === id ? {...e, goalId:''} : e) : data.expenses
         })),
         editExpense: (id, fields) => commit(data => editExpense(data,id,fields)),
+        editMaturity: (id, fields) => commit(data => editMaturityData(data, id, fields)),
+        deleteSeriesPending,
         selectedMonth, setSelectedMonth, categories:snapshot.categories, blocked:snapshot.blocked,
         data:{...snapshot.data, filterType}, setFilterType,
         activeTab, setActiveTab, calendarDay, setCalendarDay, expenseToPrefill, setExpenseToPrefill,

@@ -39,7 +39,7 @@ Esta app te da un lugar centralizado para registrar, clasificar y anticipar todo
 - 📧 **Gmail SMTP (`nodemailer`) + Vercel Cron** — Recordatorios diarios opcionales de vencimientos por correo
 - 🗓️ **Lucide React** — Íconos limpios y consistentes
 - ☁️ **Supabase (Auth + PostgreSQL RLS)** — Espacios personales/familiares, historial de versiones y sincronización optimista
-- 📄 **ExcelJS y jsPDF** — Generación local de reportes anuales en `.xlsx` y `.pdf`
+- 📄 **Exportación OOXML (`fflate`) y jsPDF** — Generación local de reportes anuales en `.xlsx` y `.pdf`
 - 🧪 **Node Test Runner + PGlite** — Pruebas unitarias de reglas, sincronización y políticas SQL locales
 - 💾 **localStorage** — Modo local por mes y borradores aislados por cuenta y espacio
 
@@ -183,7 +183,7 @@ Al abrir la aplicación sin sesión se muestra una portada informativa con el re
 - **Sincronización.** Los cambios se agrupan tras una pausa al editar. La app consulta la revisión cada 30 segundos mientras está visible, al recuperar el foco o la conexión y al pulsar **Sincronizar ahora**. Tras un corte, los cambios pendientes quedan en el navegador bajo una clave por cuenta y espacio. Esperá la indicación de sincronización antes de cerrar. En caso de conflicto, descargá el JSON del borrador antes de elegir la versión completa que querés conservar. No se fusionan movimientos automáticamente.
 - **Privacidad.** Los datos locales y borradores pendientes no están cifrados en el navegador. Cerrar sesión no los elimina. Usá un perfil privado en equipos compartidos. Revocar un acceso no borra archivos descargados o copias que ya estén fuera del servidor.
 - **Historial.** Cada espacio guarda hasta 20 estados anteriores de los datos en la misma base. La restauración reemplaza el contenido del espacio, sin cambiar integrantes. Mantené también una copia JSON independiente. El límite por espacio es de 4 000 000 bytes de JSON en PostgreSQL.
-- **Vencimientos.** El aviso diario opcional funciona con la app abierta y permiso del navegador. Consulta el espacio visible desde hoy hasta tres días después. No hay envíos de correo ni notificaciones push en segundo plano.
+- **Vencimientos.** El aviso diario opcional del navegador funciona con la app abierta y consulta el espacio visible desde hoy hasta tres días después. Si iniciás sesión, también podés activar un resumen diario opcional por correo (0, 1 o 3 días antes) desde la campana de avisos. No hay notificaciones push en segundo plano.
 
 ### Configuración de infraestructura
 

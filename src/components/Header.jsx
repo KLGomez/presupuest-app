@@ -12,7 +12,7 @@ const sections = [
     ['reports','Informes',ChartColumn,'Informes']
 ]
 
-export default function Header({onOpenNewExpense,account}) {
+export default function Header({onOpenNewExpense,account,userId}) {
     const {selectedMonth,setSelectedMonth,activeTab,setActiveTab} = usePlanner()
     const {isDark,toggleTheme} = useTheme()
     const month = new Date(selectedMonth+'-01T00:00:00').toLocaleDateString('es-AR',{month:'long',year:'numeric'}).replace(' de ',' ')
@@ -26,7 +26,7 @@ export default function Header({onOpenNewExpense,account}) {
                 </nav>
                 <div className="tools">
                     <button aria-label={isDark?'Cambiar a modo claro':'Cambiar a modo oscuro'} onClick={toggleTheme}>{isDark?<Sun/>:<Moon/>}</button>
-                    <Reminders/>
+                    <Reminders key={userId || 'anon'} userId={userId}/>
                     {account}
                 </div>
             </div>

@@ -19,7 +19,7 @@ Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supaba
   - La tabla `public.planner_invites` ([`supabase/migrations/20261218164500_family_invites.sql`](../supabase/migrations/20261218164500_family_invites.sql)) almacena solo el **hash SHA-256** del token (`token_hash`, oculto por privilegios de columna), vencimiento de 72 h y `invited_email` opcional; las RPCs `create_family_invite`, `accept_family_invite`, `revoke_family_invite` y `decline_family_invite` controlan todo el ciclo de vida.
   - La función RPC `public.leave_family_space(uuid)` (`SECURITY DEFINER`, `search_path = ''`) permite que un familiar invitado abandone el espacio por sí mismo de forma controlada.
   - La función RPC `public.space_member_profiles(uuid)` ([`supabase/migrations/20261218170500_member_profiles.sql`](../supabase/migrations/20261218170500_member_profiles.sql), `SECURITY DEFINER`, `search_path = ''`) devuelve únicamente `id`, `display_name` e `is_owner` para los integrantes de un espacio al que el usuario actual tiene acceso, sin exponer correos electrónicos completos ni otros metadatos de `auth.users`.
-  - Las preferencias de avisos por correo (`public.notification_preferences`) y el registro anti-duplicado (`public.maturity_email_logs`) se definen en [`supabase/migrations/20261218181500_email_due_notifications.sql`](../supabase/migrations/20261218181500_email_due_notifications.sql): RLS por `user_id = auth.uid()` para preferencias, `maturity_email_logs` y la RPC `due_maturities_to_notify` revocados a `anon`/`authenticated` (solo backend `service_role`).
+  - Las preferencias de avisos por correo (`public.notification_preferences`) y el registro anti-duplicado (`public.maturity_email_logs`) se definen en [`supabase/migrations/20261218181500_email_due_notifications.sql`](../supabase/migrations/20261218181500_email_due_notifications.sql) y se endurecen en [`supabase/migrations/20261221000000_email_due_hardening.sql`](../supabase/migrations/20261221000000_email_due_hardening.sql): RLS con `(select auth.uid())`, columna `last_test_email_at` solo modificable por `service_role`, parseo seguro de fechas (`planner_internal.safe_date`) en `due_maturities_to_notify` y control de frecuencia atómico (`public.claim_test_email_slot`, cooldown de 5 minutos para correos de prueba). `maturity_email_logs` y ambas RPCs permanecen revocados a `anon`/`authenticated`.
 - **Protección anti-ráfaga del historial:** `save_version()` conserva hasta 20 copias previas por espacio (`OFFSET 20`) y evita insertar snapshots repetidos en intervalos menores a 30 segundos para impedir el desplazamiento masivo del historial mediante ráfagas de `UPDATE`.
 
 ### 1.2 Sesión, sincronización y privacidad en cliente
@@ -31,7 +31,7 @@ Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supaba
   - **Cerrar en todos los dispositivos (`scope: 'global'`):** revoca las sesiones activas en otros navegadores o dispositivos.
 - **Avisos de vencimientos por correo (`api/due-reminders.js`):**
   - El cron diario (`GET /api/due-reminders`) valida `Authorization: Bearer <CRON_SECRET>` usando `crypto.timingSafeEqual`.
-  - El correo de prueba (`POST /api/due-reminders` con `{ action: 'test' }`) exige un JWT válido de Supabase y envía exclusivamente a `user.email` de la sesión autenticada (nunca acepta un destinatario arbitrario).
+  - El correo de prueba (`POST /api/due-reminders` con `{ action: 'test' }`) exige un JWT válido de Supabase, aplica rate limit por usuario (`claim_test_email_slot`, 5 minutos) y envía exclusivamente a `user.email` de la sesión autenticada (nunca acepta un destinatario arbitrario).
   - Las credenciales (`SUPABASE_SERVICE_ROLE_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `CRON_SECRET`) deben vivir solo en variables de entorno de servidor en Vercel (nunca con prefijo `VITE_`). Se recomienda usar una **Contraseña de aplicación** de Gmail dedicada con verificación en 2 pasos activada.
 
 ### 1.3 Cabeceras HTTP de seguridad
@@ -44,7 +44,7 @@ Configuradas tanto para **Cloudflare Pages / Netlify** ([`public/_headers`](../p
 
 ## 2. Checklist obligatoria antes de publicar en producción
 
-1. **Aplicar las migraciones SQL** en el proyecto remoto de Supabase en orden (`20261218140500_security_hardening.sql`, `20261218164500_family_invites.sql`, `20261218170500_member_profiles.sql` y `20261218181500_email_due_notifications.sql`):
+1. **Aplicar las migraciones SQL** en el proyecto remoto de Supabase en orden (`20261218140500_security_hardening.sql`, `20261218164500_family_invites.sql`, `20261218170500_member_profiles.sql`, `20261218181500_email_due_notifications.sql` y `20261221000000_email_due_hardening.sql`):
    ```bash
    npx supabase db push
    ```
@@ -66,4 +66,4 @@ Configuradas tanto para **Cloudflare Pages / Netlify** ([`public/_headers`](../p
 - **`localStorage` sin cifrar:** tanto los datos en modo local como los borradores pendientes y tokens de sesión de Supabase se almacenan sin cifrado en el navegador. En equipos compartidos, usá un perfil privado de navegador, utilizá **Limpiar borradores en este equipo** y cerrá sesión al finalizar.
 - **Sin cifrado extremo a extremo (E2EE):** Supabase cifra los datos en tránsito (TLS) y en disco, pero la columna `payload` es legible para administradores del proyecto Supabase.
 - **Exportaciones locales:** los archivos `.json`, `.xlsx` y `.pdf` descargados contienen información financiera privada sin contraseña.
-- **Dependencia `exceljs`:** `npm audit --omit=dev` reporta vulnerabilidades transitivas en `exceljs@^4.4.0` asociadas a descompresión/parsing de archivos externos (`unzipper`, `archiver`, `minimatch`, `brace-expansion`). En esta app `exceljs` solo se carga de forma dinámica para generar planillas en memoria del navegador (no procesa archivos subidos por usuarios ni corre en servidor). Aun así, se recomienda reemplazarla a mediano plazo por un generador más liviano.
+- **Exportación Excel sin `exceljs`:** la antigua dependencia `exceljs@^4.4.0` (que arrastraba alertas transitivas en `unzipper`, `archiver`, `minimatch`, `brace-expansion`, `glob` y `uuid`) fue reemplazada por el generador OOXML minimalista local [`src/utils/xlsx.js`](../src/utils/xlsx.js) sobre `fflate`. Actualmente `npm audit --omit=dev` reporta **0 vulnerabilidades**.

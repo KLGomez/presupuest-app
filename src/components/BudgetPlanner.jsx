@@ -2,6 +2,7 @@ import { useState } from 'react';
 import MonthlyTools from './MonthlyTools';
 import { balances, totals } from '../utils/planner';
 import { usePlanner } from '../context/PlannerContext';
+import { useFeedback } from '../context/FeedbackContext';
 import { formatCurrency } from '../utils/formatters';
 
 function CurrencyField({
@@ -76,6 +77,7 @@ function CurrencyField({
 
 const BudgetPlanner = () => {
     const { data, updateIncome, categories, updateBudget, copyPrevious } = usePlanner();
+    const { toast } = useFeedback();
 
     const { totalBudgeted } = totals(data);
     const remaining = (Math.round(balances(data).income * 100) - Math.round(totalBudgeted * 100)) / 100;
@@ -104,7 +106,7 @@ const BudgetPlanner = () => {
 
             <MonthlyTools />
             <button className="mb-4 text-sm font-bold text-indigo-600 dark:text-indigo-300 underline" onClick={() => {
-                if (copyPrevious()) window.alert('Se completaron las categorías sin asignar que tenían presupuesto el mes anterior.');
+                if (copyPrevious()) toast('Se completaron las categorías sin asignar que tenían presupuesto el mes anterior.', { tone: 'success' });
             }}>Completar presupuestos desde el mes anterior</button>
 
             {/* Summary Bar */}

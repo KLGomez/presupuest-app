@@ -106,7 +106,6 @@ button:active:not(:disabled){transform:scale(.98)}
 .shell :is(.text-indigo-600,.text-indigo-700,.text-indigo-400,.text-indigo-300) {color:var(--accent)}
 .shell :is(.bg-indigo-50,.bg-indigo-100) {background-color:var(--wash)}
 .shell .shadow-md {box-shadow:none}
-.shell .tape-top {display:none}
 .shell input,.shell select,.shell textarea {min-width:0}
 .shell footer {color:var(--muted)}
 @media(max-width:1000px){
@@ -312,4 +311,37 @@ button:active:not(:disabled){transform:scale(.98)}
   .landing-main {padding-block:22px 32px;gap:32px}
   .landing-grid,.landing-security-grid {grid-template-columns:minmax(0,1fr)}
   .landing-auth-head,.landing-auth-body,.landing-card,.landing-security-item {padding:16px}
+}
+
+/* ===== TOASTS & CONFIRM DIALOG ===== */
+.toast-stack {position:fixed;right:18px;bottom:20px;z-index:80;display:grid;gap:10px;width:min(380px,calc(100vw - 28px));pointer-events:none}
+.toast-item {pointer-events:auto;display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--panel);color:var(--ink);box-shadow:0 12px 32px rgba(10,26,38,.16);font-size:13px;font-weight:600;line-height:1.4}
+.dark .toast-item {box-shadow:0 14px 36px rgba(0,0,0,.45)}
+.toast-icon {flex-shrink:0;margin-top:1px;color:var(--accent)}
+.toast-success {border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.toast-error {border-color:#ef444466}
+.toast-error .toast-icon {color:#dc2626}
+.dark .toast-error .toast-icon {color:#f87171}
+.toast-msg {flex:1;min-width:0}
+.toast-close {flex-shrink:0;width:28px;height:28px;margin:-4px -6px -4px 0;border-radius:8px;display:grid;place-items:center;color:var(--muted);background:transparent}
+.toast-close:hover {background:var(--canvas);color:var(--ink)}
+
+.confirm-backdrop {position:fixed;inset:0;z-index:90;background:rgba(10,20,30,.52);backdrop-filter:blur(3px);display:grid;place-items:center;padding:16px}
+.confirm-dialog {width:min(420px,100%);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.28);display:grid;gap:12px}
+.confirm-dialog h2 {font-size:18px;font-weight:800;letter-spacing:-.4px;margin:0}
+.confirm-dialog p {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
+.confirm-actions {display:flex;justify-content:flex-end;gap:10px;padding-top:6px;flex-wrap:wrap}
+.confirm-btn-cancel,.confirm-btn-confirm,.confirm-btn-danger {min-height:42px;padding:8px 16px;border-radius:12px;font-size:14px;font-weight:700}
+.confirm-btn-cancel {background:transparent;border:1px solid var(--line);color:var(--ink)}
+.confirm-btn-cancel:hover {background:var(--canvas)}
+.confirm-btn-confirm {background:#087965;color:#fff}
+.dark .confirm-btn-confirm {background:#63dfbd;color:#092d2b}
+.confirm-btn-confirm:hover {filter:brightness(1.08)}
+.confirm-btn-danger {background:#dc2626;color:#fff}
+.confirm-btn-danger:hover {background:#b91c1c}
+.dark .confirm-btn-danger {background:#ef4444;color:#fff}
+.dark .confirm-btn-danger:hover {background:#dc2626}
+
+@media(max-width:767px){
+  .toast-stack {left:14px;right:14px;width:auto;bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 }
