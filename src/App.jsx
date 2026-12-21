@@ -4,6 +4,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { PlannerProvider, usePlanner } from './context/PlannerContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { FeedbackProvider } from './context/FeedbackContext';
+import { PwaInstallProvider } from './context/PwaInstallContext';
+import InstallPrompt from './components/InstallPrompt';
 import Header from './components/Header';
 import Dashboard from './components/Dashboard';
 import ExpenseTracker from './components/ExpenseTracker';
@@ -156,13 +158,16 @@ function App() {
   return (
     <ThemeProvider>
       <FeedbackProvider>
-        <LazyMotion features={domAnimation} strict>
-          <Account>{(db, key, account, author, userId) => (
-            <PlannerProvider db={db} key={key} author={author}>
-              <PlannerLayout account={account} userId={userId} />
-            </PlannerProvider>
-          )}</Account>
-        </LazyMotion>
+        <PwaInstallProvider>
+          <LazyMotion features={domAnimation} strict>
+            <Account>{(db, key, account, author, userId) => (
+              <PlannerProvider db={db} key={key} author={author}>
+                <PlannerLayout account={account} userId={userId} />
+              </PlannerProvider>
+            )}</Account>
+            <InstallPrompt />
+          </LazyMotion>
+        </PwaInstallProvider>
       </FeedbackProvider>
     </ThemeProvider>
   );
