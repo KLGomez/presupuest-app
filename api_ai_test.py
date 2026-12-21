@@ -14,7 +14,6 @@ if API_DIR not in sys.path:
 from _ai_core import (  # noqa: E402
     DiagnosisAction,
     DiagnosisOutput,
-    MAX_IMAGE_BASE64_LEN,
     ParsedExpenseOutput,
     handle_ai_request,
     sanitize_parsed_expense,
@@ -213,6 +212,22 @@ def test_parse_expense_sanitizes_against_catalogs():
     assert no_card["mode"] == "once"
     assert no_card["installments"] is None
 
+    from_savings = sanitize_parsed_expense(
+        ParsedExpenseOutput(
+            description="Alquiler",
+            amount=150000,
+            categoryId="housing",
+            type="need",
+            paymentMethod="savings",
+            fromSavings=True,
+        ),
+        categories=[{"id": "housing", "name": "Vivienda"}, {"id": "other", "name": "Otros"}],
+        cards=[],
+    )
+    assert from_savings["categoryId"] == "housing"
+    assert from_savings["fromSavings"] is True
+    assert from_savings["paymentMethod"] == "savings"
+
 
 def test_parse_expense_endpoint_success():
     fake_out = ParsedExpenseOutput(
@@ -250,64 +265,40 @@ def test_parse_expense_endpoint_success():
     assert body["data"]["categoryId"] == "health"
 
 
-def test_scan_receipt_validations_and_success():
-    bad_mime = json.dumps({
+def test_scan_receipt_disabled_and_high_demand_returns_503():
+    disabled_req = json.dumps({
         "action": "scan-receipt",
-        "mimeType": "image/svg+xml",
-        "imageBase64": "YWJj",
+        "mimeType": "image/jpeg",
+        "imageBase64": "aGVsbG8=",
     }).encode("utf-8")
     status, _, _ = handle_ai_request(
         "POST",
         {"Authorization": "Bearer valid-jwt"},
-        bad_mime,
+        disabled_req,
         config=TEST_CONFIG,
-        llm_factory=lambda *_: FakeLlm(None),
         http_client=FakeHttpClient(),
     )
     assert status == 400
 
-    too_big = json.dumps({
-        "action": "scan-receipt",
-        "mimeType": "image/jpeg",
-        "imageBase64": "A" * (MAX_IMAGE_BASE64_LEN + 10),
-    }).encode("utf-8")
-    status, _, _ = handle_ai_request(
-        "POST",
-        {"Authorization": "Bearer valid-jwt"},
-        too_big,
-        config=TEST_CONFIG,
-        llm_factory=lambda *_: FakeLlm(None),
-        http_client=FakeHttpClient(),
-    )
-    assert status == 413
+    class BusyRunnable:
+        def __call__(self, inp):
+            raise RuntimeError("503 UNAVAILABLE: This model is currently experiencing high demand.")
 
-    fake_out = ParsedExpenseOutput(
-        description="Supermercado Día",
-        amount=38450.5,
-        date="2026-12-19",
-        categoryId="food",
-        type="need",
-        paymentMethod="qr",
-        confidence="alta",
-    )
-    fake_llm = FakeLlm(fake_out)
-    ok_req = json.dumps({
-        "action": "scan-receipt",
-        "mimeType": "image/jpeg",
-        "imageBase64": "aGVsbG8=",
-        "categories": [{"id": "food", "name": "Comida"}],
-        "cards": [],
-        "today": "2026-12-21",
-    }).encode("utf-8")
+        def invoke(self, inp):
+            raise RuntimeError("503 UNAVAILABLE: This model is currently experiencing high demand.")
+
+    class BusyLlm:
+        def with_structured_output(self, schema):
+            return BusyRunnable()
+
+    busy_req = json.dumps({"action": "diagnose", "snapshot": {"score": 80}}).encode("utf-8")
     status, _, body = handle_ai_request(
         "POST",
         {"Authorization": "Bearer valid-jwt"},
-        ok_req,
+        busy_req,
         config=TEST_CONFIG,
-        llm_factory=lambda *_: fake_llm,
+        llm_factory=lambda *_: BusyLlm(),
         http_client=FakeHttpClient(),
     )
-    assert status == 200
-    assert body["data"]["description"] == "Supermercado Día"
-    assert body["data"]["amount"] == 38450.5
-    assert fake_llm._runnable.last_input is not None
+    assert status == 503
+    assert "alta demanda" in body["error"]

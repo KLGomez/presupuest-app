@@ -3,7 +3,7 @@ import { usePlanner } from '../context/PlannerContext'
 import { useFeedback } from '../context/FeedbackContext'
 import { CATEGORIES } from '../utils/constants'
 import { formatCurrency } from '../utils/formatters'
-import { balances, sumAmounts } from '../utils/planner'
+import { balances, cardPortion, savingsPortion, sumAmounts } from '../utils/planner'
 
 const BASE_CATEGORY_IDS = new Set(CATEGORIES.map(c => c.id))
 
@@ -69,7 +69,14 @@ export default function MonthlyTools() {
                 <summary>{goal ? 'Metas de ahorro' : 'Otros ingresos'} ({data[kind].length})</summary>
                 {goal && <p className="mt-2">Elegí la meta al registrar un gasto de tipo Ahorro este mes.</p>}
                 {data[kind].map(item => {
-                    const saved = goal ? sumAmounts(data.expenses.filter(e => e.goalId === item.id)) : 0
+                    const saved = goal
+                        ? Math.round((
+                            sumAmounts(data.expenses.filter(e => e.type === 'savings' && e.goalId === item.id))
+                            - data.expenses
+                                .filter(e => e.type !== 'savings' && e.goalId === item.id)
+                                .reduce((sum, e) => sum + savingsPortion(e), 0)
+                        ) * 100) / 100
+                        : 0
                     return <div key={item.id} className="my-2">
                         <div className="flex justify-between items-center gap-2">
                             <span className="break-all">{item.name} · {goal && formatCurrency(saved) + ' de '}{formatCurrency(item.amount)}</span>
@@ -83,7 +90,7 @@ export default function MonthlyTools() {
                                 if (ok) removeItem(kind, item.id)
                             }}>Quitar</button>
                         </div>
-                        {goal && <progress className="w-full accent-emerald-500" aria-label={item.name} value={saved} max={item.amount} />}
+                        {goal && <progress className="w-full accent-emerald-500" aria-label={item.name} value={Math.max(0, saved)} max={item.amount} />}
                     </div>
                 })}
                 <EntryForm kind={kind} label={goal ? 'Nombre de la meta' : 'Fuente del ingreso'} />
@@ -113,7 +120,7 @@ export default function MonthlyTools() {
                     ) : (
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="break-words min-w-0">
-                                <b>{card}</b> · Registrado {formatCurrency(sumAmounts(data.expenses.filter(e => e.card === card)))} · Pendiente {formatCurrency(sumAmounts(data.maturities.filter(m => m.card === card && m.status === 'pending')))}
+                                <b>{card}</b> · Registrado {formatCurrency(data.expenses.reduce((sum, e) => sum + Math.round(cardPortion(e, card) * 100), 0) / 100)} · Pendiente {formatCurrency(sumAmounts(data.maturities.filter(m => m.card === card && m.status === 'pending')))}
                             </p>
                             <div className="flex items-center gap-2 shrink-0">
                                 <button

@@ -6,10 +6,19 @@ import { useFeedback } from './FeedbackContext'
 
 const PlannerContext = createContext()
 
+function withBaseHousingCategory(list) {
+    if (list.some(c => c.id === 'housing' || c.name.trim().toLowerCase() === 'vivienda')) return list
+    const housing = CATEGORIES.find(c => c.id === 'housing')
+    if (!housing) return list
+    const homeIdx = list.findIndex(c => c.id === 'home')
+    if (homeIdx === -1) return [...list, housing]
+    return [...list.slice(0, homeIdx + 1), housing, ...list.slice(homeIdx + 1)]
+}
+
 function load(db,monthKey) {
     try {
         const raw = db.getItem('planner-categories')
-        const categories = raw === null ? CATEGORIES : validateCategories(JSON.parse(raw))
+        const categories = raw === null ? CATEGORIES : withBaseHousingCategory(validateCategories(JSON.parse(raw)))
         const cardRaw = db.getItem('planner-cards')
         const cards = cardRaw === null ? [] : validateCards(JSON.parse(cardRaw))
         return {...readMonth(db, monthKey), categories, cards, categoryRaw:raw, cardRaw}

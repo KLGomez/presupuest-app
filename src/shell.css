@@ -585,8 +585,6 @@ button:active:not(:disabled){transform:scale(.98)}
 .ai-complete-btn {min-height:40px;padding:0 14px;border-radius:11px;background:#087965;color:#fff;font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .dark .ai-complete-btn {background:#63dfbd;color:#092d2b}
 .ai-complete-btn:disabled {opacity:.5;cursor:not-allowed}
-.ai-scan-btn {display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:4px 10px;border-radius:9px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));background:var(--panel);color:var(--accent);font-size:12px;font-weight:700}
-.ai-scan-btn:hover:not(:disabled) {filter:brightness(.97)}
 .ai-notice {font-size:12px;font-weight:600;color:#065f4f;margin:0;line-height:1.4}
 .dark .ai-notice {color:#63dfbd}
 .ai-error {font-size:12px;font-weight:600;color:#b91c1c;margin:0;line-height:1.4}
@@ -598,4 +596,36 @@ button:active:not(:disabled){transform:scale(.98)}
   .ai-diag-cols {grid-template-columns:minmax(0,1fr)}
   .ai-quick-row {flex-direction:column}
   .ai-complete-btn {width:100%}
+}
+
+/* ===== SAVINGS SOURCE & SPLIT PAYMENTS ===== */
+.savings-toggle-row {display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--canvas);font-size:13px;font-weight:700;color:var(--ink);cursor:pointer}
+.savings-toggle-row input[type="checkbox"] {width:16px;height:16px;margin-top:2px;accent-color:var(--accent);flex-shrink:0}
+.savings-toggle-row small {display:block;font-weight:600;color:var(--muted);font-size:11px;margin-top:1px}
+.split-pay-toggle {display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;border:1px dashed color-mix(in srgb,var(--accent) 50%,var(--line));background:transparent;color:var(--accent);font-size:12px;font-weight:800}
+.split-pay-toggle:hover {background:var(--wash)}
+.split-pay-box {padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--canvas);display:grid;gap:10px}
+.split-pay-head {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.split-pay-title {display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--ink)}
+.split-pay-link {display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:800;color:var(--accent);background:transparent;padding:4px 6px;border-radius:8px}
+.split-pay-link:hover {background:var(--wash)}
+.split-pay-row {display:grid;gap:6px;padding:8px;border-radius:11px;background:var(--panel);border:1px solid var(--line)}
+.split-pay-fields {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:6px;align-items:center}
+.split-pay-remove {width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--muted);background:transparent}
+.split-pay-remove:hover {background:#ef444418;color:#b91c1c}
+.dark .split-pay-remove:hover {color:#fca5a5}
+.split-pay-sub {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.split-pay-fill {font-size:11px;font-weight:800;color:var(--accent);text-decoration:underline;background:transparent;padding:2px 4px}
+.split-pay-status {font-size:12px;font-weight:700;margin:0;padding:7px 10px;border-radius:9px}
+.split-pay-status.ok {background:#08796518;color:#065f4f}
+.dark .split-pay-status.ok {background:#63dfbd26;color:#63dfbd}
+.split-pay-status.warn {background:#f59e0b24;color:#92400e}
+.dark .split-pay-status.warn {background:#f59e0b2e;color:#fcd34d}
+.expense-savings-badge {display:inline-flex;align-items:center;margin-top:4px;padding:2px 8px;border-radius:999px;background:var(--wash);color:#065f4f;font-size:11px;font-weight:800}
+.dark .expense-savings-badge {color:#63dfbd}
+.expense-saved-banner {display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border-radius:11px;background:var(--wash);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));color:#065f4f;font-size:13px;font-weight:700;margin:0}
+.dark .expense-saved-banner {color:#63dfbd}
+@media(max-width:480px){
+  .split-pay-fields {grid-template-columns:minmax(0,1fr) auto}
+  .split-pay-fields select {grid-column:1 / -1}
 }

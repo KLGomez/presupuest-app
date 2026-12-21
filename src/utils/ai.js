@@ -1,6 +1,6 @@
 const DIAGNOSIS_CACHE_PREFIX = 'presupuestapp_ai_diag:'
 const ALLOWED_TYPES = new Set(['need', 'want', 'savings', 'debt'])
-const ALLOWED_METHODS = new Set(['', 'cash', 'transfer', 'qr', 'debit', 'credit', 'auto_debit', 'other'])
+const ALLOWED_METHODS = new Set(['', 'cash', 'transfer', 'qr', 'debit', 'credit', 'auto_debit', 'savings', 'other'])
 const ALLOWED_MODES = new Set(['once', 'monthly', 'installments'])
 
 export function buildBiDiagnosisPayload(snapshot, categories = []) {
@@ -86,6 +86,7 @@ export function applyParsedExpense(parsed, { categories = [], cards = [], select
     if (paymentMethod !== 'credit') card = ''
 
     const type = ALLOWED_TYPES.has(parsed?.type) ? parsed.type : 'need'
+    const fromSavings = type !== 'savings' && (Boolean(parsed?.fromSavings) || paymentMethod === 'savings')
     let mode = ALLOWED_MODES.has(parsed?.mode) ? parsed.mode : 'once'
     let count = '2'
     if (mode === 'installments') {
@@ -123,48 +124,13 @@ export function applyParsedExpense(parsed, { categories = [], cards = [], select
             type,
             paymentMethod,
             card,
+            fromSavings,
         },
         mode,
         count,
         confidence: parsed?.confidence || 'media',
         note: notes.filter(Boolean).join(' '),
     }
-}
-
-export async function compressReceiptImage(file, { maxDim = 1280, quality = 0.82 } = {}) {
-    if (!file || !String(file.type || '').startsWith('image/')) {
-        throw new Error('Seleccioná un archivo de imagen válido (JPG, PNG o WebP).')
-    }
-    const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result || ''))
-        reader.onerror = () => reject(new Error('No se pudo leer la imagen seleccionada.'))
-        reader.readAsDataURL(file)
-    })
-
-    const img = await new Promise((resolve, reject) => {
-        const el = new Image()
-        el.onload = () => resolve(el)
-        el.onerror = () => reject(new Error('No se pudo procesar la imagen.'))
-        el.src = dataUrl
-    })
-
-    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1))
-    const width = Math.max(1, Math.round((img.width || 1) * scale))
-    const height = Math.max(1, Math.round((img.height || 1) * scale))
-
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('El navegador no pudo preparar la imagen.')
-    ctx.drawImage(img, 0, 0, width, height)
-
-    const jpegUrl = canvas.toDataURL('image/jpeg', quality)
-    const commaIdx = jpegUrl.indexOf(',')
-    if (commaIdx === -1) throw new Error('No se pudo codificar la imagen.')
-    const imageBase64 = jpegUrl.slice(commaIdx + 1)
-    return { mimeType: 'image/jpeg', imageBase64 }
 }
 
 export async function requestAiAssistant(action, payload = {}) {

@@ -223,3 +223,45 @@ test('helpers de IA arman payload, cachean diagnóstico y sanean gastos parseado
     assert.equal(outMonth.count, '6')
     assert.match(outMonth.note, /fuera del mes activo/)
 })
+
+test('BI atribuye pagos divididos por medio y excluye gastos de ahorros del ritmo variable', () => {
+    const db = memoryDb({
+        'planner-2026-12': monthJson('2026-12', {
+            income: 800000,
+            expenses: [
+                {
+                    id: 'sp1',
+                    date: '2026-12-10',
+                    description: 'Compra grande',
+                    amount: 200000,
+                    categoryId: 'housing',
+                    type: 'need',
+                    payments: [
+                        { method: 'cash', amount: 80000 },
+                        { method: 'transfer', amount: 120000 },
+                    ],
+                },
+                {
+                    id: 'sav1',
+                    date: '2026-12-11',
+                    description: 'Reparación',
+                    amount: 150000,
+                    categoryId: 'home',
+                    type: 'need',
+                    fromSavings: true,
+                    paymentMethod: 'savings',
+                },
+            ],
+        }),
+    })
+    const snap = buildBiSnapshot(db, '2026-12', CATEGORIES, new Date(2026, 11, 20))
+    const cash = snap.habits.byPaymentMethod.find(p => p.label === 'Efectivo')
+    const transfer = snap.habits.byPaymentMethod.find(p => p.label === 'Transferencia')
+    const savingsMethod = snap.habits.byPaymentMethod.find(p => p.label === 'Ahorros')
+    assert.equal(cash.amount, 80000)
+    assert.equal(transfer.amount, 120000)
+    assert.equal(savingsMethod.amount, 150000)
+    // Solo los 200.000 de compra grande cuentan en el ritmo diario variable (200000 / 20 = 10000)
+    assert.equal(snap.pace.dailyVariableAvg, 10000)
+    assert.equal(snap.current.available, 600000)
+})

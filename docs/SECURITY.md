@@ -35,7 +35,6 @@ Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supaba
   - Las credenciales (`SUPABASE_SERVICE_ROLE_KEY`, `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `CRON_SECRET`, `GEMINI_API_KEY`) deben vivir solo en variables de entorno de servidor en Vercel (nunca con prefijo `VITE_`). Se recomienda validar en Brevo el remitente dedicado de la app (`presupuestapp.avisos@gmail.com` o dominio propio).
 - **Asistente de IA (`api/ai_assistant.py` + `20261221120000_ai_quota.sql`):**
   - Exige JWT válido de Supabase (`GET /auth/v1/user`) antes de invocar a Gemini y aplica cuota diaria atómica en servidor (`public.claim_ai_quota`, 20 usos/día por defecto, tabla `public.ai_usage_daily` revocada a roles cliente).
-  - Las fotos de tickets se comprimen en cliente, se validan por tipo MIME (`image/jpeg`, `image/png`, `image/webp`) y tamaño máximo, y **no se almacenan** en servidor ni base de datos.
   - Todas las salidas estructuradas de Pydantic se vuelven a sanear contra las categorías, tarjetas y rangos válidos del usuario antes de pre-llenar el formulario (sin guardado automático).
 
 ### 1.3 Cabeceras HTTP de seguridad

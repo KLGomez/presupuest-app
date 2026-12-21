@@ -1,5 +1,5 @@
 import {createElement, lazy, Suspense, useState} from 'react'
-import {ArrowUpRight,ArrowDownLeft,PiggyBank,Eye,EyeOff,ChevronRight,Utensils,Bus,Lightbulb,Popcorn,HeartPulse,House,GraduationCap,CreditCard,Shapes,ReceiptText,Plus} from 'lucide-react'
+import {ArrowUpRight,ArrowDownLeft,Building2,PiggyBank,Eye,EyeOff,ChevronRight,Utensils,Bus,Lightbulb,Popcorn,HeartPulse,House,GraduationCap,CreditCard,Shapes,ReceiptText,Plus} from 'lucide-react'
 import {balances,totals,sumAmounts} from '../utils/planner'
 import {usePlanner} from '../context/PlannerContext'
 import {formatCurrency as money, formatDate} from '../utils/formatters'
@@ -9,13 +9,13 @@ import Almanac from './Almanac'
 const BudgetPlanner = lazy(() => import('./BudgetPlanner'))
 const Calendar = lazy(() => import('./Calendar'))
 
-const icons = {food:Utensils,transport:Bus,utilities:Lightbulb,entertainment:Popcorn,health:HeartPulse,home:House,education:GraduationCap,debt:CreditCard,savings:PiggyBank}
+const icons = {food:Utensils,transport:Bus,utilities:Lightbulb,entertainment:Popcorn,health:HeartPulse,home:House,housing:Building2,education:GraduationCap,debt:CreditCard,savings:PiggyBank}
 const colors = ['#37c6a3','#9991f5','#f8bf63','#f38b88']
 
 function Balance() {
     const {data,setActiveTab} = usePlanner()
     const [hidden,hide] = useState(false)
-    const {income,available,pending,projected} = balances(data)
+    const {income,available,pending,projected,fromSavings} = balances(data)
     const savings = sumAmounts(data.expenses.filter(e=>e.type==='savings'))
     const spent = sumAmounts(data.expenses.filter(e=>e.type!=='savings'))
     const show = n=>hidden?'••••':money(n)
@@ -25,6 +25,7 @@ function Balance() {
                 <button aria-label={hidden?'Mostrar saldo':'Ocultar saldo'} onClick={()=>hide(!hidden)}>{hidden?<EyeOff size={18}/>:<Eye size={18}/>}</button>
             </div>
             <strong>{show(available)}</strong>
+            {fromSavings > 0 && <p className="text-xs opacity-90 mt-1">De ahorros: {show(fromSavings)} (no resta del disponible)</p>}
             {pending ? <button className="forecast" onClick={()=>setActiveTab('calendar')}>Tras pagar {show(pending)} quedan {show(projected)} <ChevronRight size={15}/></button>
                 : <button className="forecast" onClick={()=>setActiveTab(income?'reports':'planning')}>{income?'Ver informe anual':'Cargar ingresos'} <ChevronRight size={15}/></button>}
         </div>
