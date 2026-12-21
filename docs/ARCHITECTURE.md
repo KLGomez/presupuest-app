@@ -16,20 +16,25 @@ El principio rector de diseño es **desacoplar la lógica financiera y la interf
 ```mermaid
 flowchart TD
     ENTRY["Entrada: Landing.jsx (sin sesion) o Pantalla de carga (authReady)"]
-    AUTH["Autenticacion y Bootstrap: Account.jsx + auth.js (PKCE, resolveDefaultSpace, hasLocalPlannerData)"]
-    UI["Capa UI React: App, Header, Dashboard, BudgetPlanner, Calendar, ExpenseTracker, Reports, Backup, Reminders"]
-    CTX["Capa Contexto: PlannerContext (snapshot, blocked, calendarDay, commit, addOption)"]
-    DOMAIN["Motor de Dominio Puro: src/utils/planner.js (validateMonth, cents, register, removeExpense, schedule, saveSchedule, writeEntries, backup/restore)"]
-    REPORTS["Reportes y Exportacion: reports.js + exportReports.js (lazy ExcelJS y jsPDF)"]
+    AUTH["Autenticacion y Bootstrap: Account.jsx + account/* + auth.js (PKCE, resolveDefaultSpace, hasLocalPlannerData)"]
+    FB["Feedback y PWA: FeedbackContext (toasts, ConfirmDialog) + PwaInstallContext + InstallPrompt"]
+    UI["Capa UI React: App, Header, Dashboard (lazy Calendar/BudgetPlanner), ExpenseTracker, lazy Reports, Backup, Reminders"]
+    CTX["Capa Contexto: PlannerContext (snapshot, blocked, calendarDay, commit, CRUD tarjetas/categorias/series)"]
+    DOMAIN["Motor de Dominio Puro: src/utils/planner.js (validateMonth, cents, register, editMaturity, scheduleMaturities, removeSeriesPending, renameCardInDb)"]
+    UTIL["Helpers puros: reminders.js (horarios/frecuencias) + pwa.js (standalone/cooldown)"]
+    REPORTS["Reportes y Exportacion: reports.js + exportReports.js + xlsx.js (lazy fflate y jsPDF)"]
     DB{{"Interfaz polimorfica db (getItem, setItem, removeItem, key, length, subscribe?)"}}
     LOCAL["Modo Local opcional: window.localStorage (planner-YYYY-MM, planner-categories, planner-cards)"]
-    STORE["Modo Nube por cuenta: spaceStore en sync.js (cloud-draft:uid:spaceId, revision, MAX_PAYLOAD_BYTES 4MB)"]
-    SUPA["Cliente Supabase: supabase.js (Auth PKCE + API REST PostgREST + RPC leave_family_space)"]
-    PG["PostgreSQL + RLS: planner_spaces, planner_versions, valid_payload_entries, trigger save_version"]
+    STORE["Modo Nube por cuenta: spaceStore en sync.js (cloud-draft, cuarentena corrupta, auto-merge base, 4MB)"]
+    SUPA["Cliente Supabase: supabase.js (Auth PKCE + PostgREST + RPCs familia/notificaciones)"]
+    API["Serverless Vercel: api/due-reminders.js + _email.js (cron Gmail SMTP + rate limit)"]
+    PG["PostgreSQL + RLS: planner_spaces, planner_versions, planner_invites, notification_preferences, maturity_email_logs"]
 
     ENTRY --> AUTH
-    AUTH -->|"inyecta db, key y account"| CTX
+    FB --> UI
+    AUTH -->|"inyecta db, key, account, author y uid"| CTX
     UI --> CTX
+    UI --> UTIL
     CTX --> DOMAIN
     UI --> REPORTS
     REPORTS --> DOMAIN
@@ -39,6 +44,7 @@ flowchart TD
     STORE -->|"Borrador offline y clearAccountDrafts"| LOCAL
     STORE -->|"api.read / api.update / api.leave"| SUPA
     SUPA --> PG
+    API --> PG
 ```
 
 ---
@@ -50,7 +56,7 @@ Definido entre [`src/components/Account.jsx`](../src/components/Account.jsx), [`
 
 1. **Barrera `authReady`:** `Account.jsx` muestra una pantalla neutra (`"Cargando PresupuestApp…"`) hasta que `supabase.auth.onAuthStateChange` emite su primer evento (`INITIAL_SESSION`). Esto evita parpadeos de la portada cuando ya existe sesión activa o durante el intercambio de código PKCE.
 2. **Portada concisa (`Landing.jsx`):** Cuando `!user && !guestLocal`, renderiza la portada con:
-   - Resumen de capacidades (`#funciones`: presupuesto proyectado, vencimientos/cuotas, informes Excel/PDF, espacios personal y familiar).
+   - Resumen de capacidades (`#funciones`: 6 tarjetas en grilla 3×2 cubriendo presupuesto proyectado, calendario con vencimientos recurrentes y cuotas, recordatorios a medida, informes Excel/PDF, espacios personal/familiar e instalación PWA en el dispositivo).
    - Garantías de privacidad y seguridad (`#seguridad`: minimización de datos sin conexión bancaria, aislamiento RLS, OAuth PKCE + CSP y exportación/copias bajo control del usuario).
    - Tarjeta de acceso con formulario inyectado desde `Account.jsx` (`Login`: botón **Continuar con Google** + formulario de correo/contraseña y recuperación) y botón secundario **Probar en modo local (sin cuenta)** (`guestLocal = true`).
    - Iconografía exclusivamente local (`lucide-react` y SVG inline `GoogleIcon`), sin cargar avatares remotos de terceros para preservar la política CSP `img-src 'self'`.
@@ -105,21 +111,24 @@ flowchart TD
 
 ## 3. Capas del Sistema y Módulos
 
-### 3.1 Arranque, PWA y Bundling
-- [`index.html`](../index.html) y [`src/main.jsx`](../src/main.jsx): registran el Service Worker (`virtual:pwa-register`, `registerType: 'autoUpdate'`) y cargan los estilos base ([`src/index.css`](../src/index.css)) junto al sistema visual Horizon ([`src/shell.css`](../src/shell.css)).
+### 3.1 Arranque, PWA, Instalación y Bundling
+- [`index.html`](../index.html) y [`src/main.jsx`](../src/main.jsx): registran el Service Worker (`virtual:pwa-register`, `registerType: 'autoUpdate'`), cargan iconos PNG reales para PWA e iOS (`apple-touch-icon.png` 180×180, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable.png`) y los estilos base ([`src/index.css`](../src/index.css), resets dentro de `@layer base`) junto al sistema visual Horizon ([`src/shell.css`](../src/shell.css)).
+- **Flujo de instalación PWA ([`src/utils/pwa.js`](../src/utils/pwa.js), [`src/context/PwaInstallContext.jsx`](../src/context/PwaInstallContext.jsx), [`src/components/InstallPrompt.jsx`](../src/components/InstallPrompt.jsx)):** detecta modo `standalone` (`matchMedia`, `navigator.standalone`, `android-app://`), plataforma (`ios`/`android`/`desktop`), captura `beforeinstallprompt`/`appinstalled` y persiste descartes temporales de 14 días (`presupuestapp_install_dismissed`). Si la app no está instalada, muestra un popup flotante no invasivo con estética Horizon (sin backdrop), un botón **«Instalar aplicación»** en el menú de cuenta (modo local y con sesión) y una tarjeta dedicada en [`Landing.jsx`](../src/components/Landing.jsx); cuando no existe prompt nativo, abre un diálogo de guía paso a paso con estética Horizon.
+- **Optimización de carga (`LazyMotion` + `React.lazy`):** [`src/App.jsx`](../src/App.jsx) envuelve la UI en `<LazyMotion features={domAnimation} strict>` (usando `m.*`) y aplica code-splitting con `React.lazy` + `Suspense` para `Reports`, `BudgetPlanner` y `Calendar`.
 - [`vite.config.js`](../vite.config.js):
-  - **Fragmentación de dependencias (`manualChunks`):** separa `react`/`react-dom` (`vendor-react`), `framer-motion` (`vendor-motion`), `@supabase/*` (`vendor-supabase`) y `lucide-react` (`vendor-icons`).
+  - **Fragmentación de dependencias (`manualChunks`):** separa `react`/`react-dom` (`vendor-react`), `framer-motion` (`vendor-motion`), `@supabase/*` (`vendor-supabase`), `lucide-react` (`vendor-icons`) y todos los paquetes de exportación bajo prefijo `export-*`.
   - **Precache selectivo de Workbox (`globIgnores`):** excluye todos los chunks `export-*.js` (`export-xlsx`, `export-pdf`, `export-pdf-canvas`, `export-pdf-purify`, `export-pdf-canvg`) del precache del Service Worker para mantener liviana la descarga inicial de la PWA; estas librerías se cargan bajo demanda al exportar informes.
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): pipeline de integración continua en Node 22 para ramas `main` y `develop` ejecutando `npm ci`, `npm run lint`, `npm test` y `npm run build`.
 
 ### 3.2 Proveedores Globales y Adaptador de Cuenta
-- [`src/App.jsx`](../src/App.jsx): envuelve la aplicación con `ThemeProvider` y `Account`.
+- [`src/App.jsx`](../src/App.jsx): encadena `ThemeProvider` → `FeedbackProvider` → `PwaInstallProvider` → `LazyMotion` → `Account` → `PlannerProvider`.
   - [`src/context/ThemeContext.jsx`](../src/context/ThemeContext.jsx): persiste el tema en `planner_theme` (o detecta `prefers-color-scheme`), aplica `.dark` en `document.documentElement` y actualiza `<meta name="theme-color">`.
-- [`api/due-reminders.js`](../api/due-reminders.js) y [`api/_email.js`](../api/_email.js): función serverless en Vercel que envía resúmenes diarios de vencimientos pendientes mediante Gmail SMTP (`nodemailer`) y permite enviar un correo de prueba autenticado desde la campana de avisos ([`src/components/Reminders.jsx`](../src/components/Reminders.jsx)).
-- [`src/components/Account.jsx`](../src/components/Account.jsx): implementa un patrón *render prop* `(db, key, account)` sobre `PlannerProvider`:
+  - [`src/context/FeedbackContext.jsx`](../src/context/FeedbackContext.jsx): provee `toast()` no bloqueante y `confirm()` accesible (`role="alertdialog"`, *focus trap*, `Escape`, bloqueo de scroll y restauración de foco), eliminando todos los diálogos nativos `window.alert`/`window.confirm`.
+- [`api/due-reminders.js`](../api/due-reminders.js) y [`api/_email.js`](../api/_email.js): función serverless en Vercel (expone `createHandler` para pruebas) que envía resúmenes diarios de vencimientos pendientes mediante Gmail SMTP (`nodemailer`), aísla fallos por destinatario, sanitiza cabeceras (`sanitizeHeaderText`), cierra SMTP en `finally` y aplica rate limit atómico (`claim_test_email_slot`, 5 minutos) al correo de prueba autenticado.
+- [`src/components/Account.jsx`](../src/components/Account.jsx) (modularizado con [`src/components/account/AuthLoginForm.jsx`](../src/components/account/AuthLoginForm.jsx), [`FamilyPeople.jsx`](../src/components/account/FamilyPeople.jsx) y [`AccountBanners.jsx`](../src/components/account/AccountBanners.jsx)): implementa un patrón *render prop* `(db, key, account, author, userId)` sobre `PlannerProvider` y `Header`/`Reminders` (evitando listeners de auth duplicados):
   - Cambia `key` (mediante `generation.current`) cada vez que cambia el almacén activo, forzando un remontaje limpio de `PlannerProvider`.
   - Recuerda el último espacio abierto por usuario en `planner_last_space:<uid>` para reabrirlo automáticamente tras recargar con sesión activa.
-  - Gestiona autenticación por Google OAuth PKCE o correo/contraseña, creación de espacios `personal`/`family`, gestión de integrantes (`Owner`), abandono voluntario de espacios compartidos (`Salir de este espacio` vía `api.leave`), limpieza selectiva de borradores en el dispositivo (`clearAccountDrafts`), migración desde `localStorage`, restauración de versiones históricas, recuperación de contraseña (`PASSWORD_RECOVERY`, `resetPasswordForEmail`, `updateUser`) y cierre de sesión local o global (`scope: 'local'` / `scope: 'global'`).
+  - Gestiona autenticación por Google OAuth PKCE o correo/contraseña, creación de espacios `personal`/`family`, gestión de integrantes e invitaciones, abandono voluntario (`api.leave`), limpieza selectiva de borradores (`clearAccountDrafts`, reiniciando `autoOpenedUid` y disparando `retryTick` para reabrir el espacio limpio), migración desde `localStorage`, restauración de versiones históricas, recuperación de contraseña, botón de instalación PWA y cierre de sesión local o global.
 
 ### 3.3 Estado de Aplicación (`PlannerContext`)
 - [`src/context/PlannerContext.jsx`](../src/context/PlannerContext.jsx):
@@ -136,7 +145,13 @@ Contiene las reglas de negocio puras, independientes de React y de la red:
   - Vínculo `goalId` permitido únicamente cuando `expense.type === 'savings'` y la meta existe en `data.goals`.
 - **Concurrencia optimista en `saveMonth` y `saveSchedule`:** verifica `db.getItem(key) === snapshot.raw` antes de escribir; si otra pestaña modificó la clave, aborta sin sobrescribir.
 - **Escritura atómica con rollback (`writeEntries`):** utilizada por `restore` y `saveSchedule`. Registra el estado previo de cada clave escrita; si ocurre cualquier error (por ejemplo, almacenamiento lleno), restaura todas las claves anteriores en orden inverso.
-- **Series y cuotas (`schedule` y `saveSchedule`):** soporta plazos de `2` a `60` meses en modo `'monthly'` (monto fijo) o `'installments'` (requiere tarjeta, divide el total en centavos y reparte el resto `total % count` entre las primeras cuotas). El mes actual se registra como gasto inmediato (`register`) y los meses siguientes quedan como vencimientos `pending` en el mismo día o el último día válido del mes (`lastDate`).
+- **Series, vencimientos recurrentes y mantenimiento multi-mes:**
+  - `schedule` / `saveSchedule`: soporta plazos de `2` a `60` meses en modo `'monthly'` (monto fijo) o `'installments'` (requiere tarjeta, divide el total en centavos y reparte el resto `total % count` entre las primeras cuotas). El mes actual se registra como gasto inmediato (`register`) y los meses siguientes quedan como vencimientos `pending` en el mismo día o el último día válido del mes (`lastDate`).
+  - `scheduleMaturities` / `saveMaturitySchedule`: programa de `2` a `60` vencimientos mensuales pendientes con `seriesId` compartido y `sequence` (`Mes 1/N..N/N`), ajustando fin de mes y escribiendo todos los meses atómicamente.
+  - `editMaturity`: edita servicio, monto, tipo y fecha dentro del mes únicamente sobre vencimientos pendientes sin vínculo de pago.
+  - `removeSeriesPending`: elimina vencimientos `pending` de una serie desde el mes seleccionado en adelante conservando pagos ya registrados (aborta sin escrituras parciales si algún mes futuro está corrupto).
+  - `renameCardInDb`: renombra atómicamente un alias de tarjeta (sin números, único) en `planner-cards` y en gastos/vencimientos de todos los meses.
+  - `paymentMethod`: campo validado en `expenses` y `maturities` (`cash`, `transfer`, `qr`, `debit`, `credit`, `auto_debit`, `other`) y exportado bajo la columna `Medio de pago`.
 - **Copias de seguridad (`backup` / `restore`):** exporta e importa exclusivamente claves `planner-YYYY-MM`, `planner-categories` y `planner-cards`, ignorando claves ajenas o borradores `cloud-draft:*`.
 
 ```mermaid
@@ -164,13 +179,14 @@ stateDiagram-v2
 
 ## 4. Sincronización en la Nube, Seguridad PostgreSQL y Cabeceras HTTP
 
-### 4.1 `spaceStore`, Limpieza de Borradores y Resolución de Conflictos
+### 4.1 `spaceStore`, Recuperación de Borradores y Auto-merge por Clave
 En [`src/utils/sync.js`](../src/utils/sync.js) y [`src/utils/supabase.js`](../src/utils/supabase.js):
-- **Borrador offline aislado:** las ediciones locales se guardan en `localStorage` bajo `cloud-draft:<userId>:<spaceId>` junto con la `revision` base. Al completarse `api.update`, el borrador se elimina (`raw = null`).
-- **Limpieza selectiva (`clearAccountDrafts`):** elimina exclusivamente `cloud-draft:<userId>:*` y `planner_last_space:<userId>` para la cuenta activa, sin borrar borradores de otros usuarios ni los datos locales `planner-YYYY-MM`.
+- **Borrador offline aislado y recuperación ante corrupción:** las ediciones locales se guardan en `localStorage` bajo `cloud-draft:<userId>:<spaceId>` junto con `revision` y un mapa `base` de las claves modificadas localmente desde la última sincronización. Si el borrador local está corrupto o inválido, `spaceStore` lo resguarda en `cloud-draft-corrupt:<userId>:<spaceId>`, limpia la clave rota, activa `recoveredCorruptDraft` y continúa con la copia válida de la nube.
+- **Códigos de estado estructurados:** `subscribe(fn)` emite `(status, refresh, code)` y `db.statusCode` expone `'synced' | 'pending' | 'conflict' | 'error' | 'no_access'` para controlar con precisión el indicador y botón «Sincronizar» en la UI.
+- **Limpieza selectiva (`clearAccountDrafts`):** elimina exclusivamente `cloud-draft:<userId>:*`, `cloud-draft-corrupt:<userId>:*` y `planner_last_space:<userId>` para la cuenta activa, sin borrar borradores de otros usuarios ni los datos locales `planner-YYYY-MM`.
 - **Disparadores de sincronización:** debounce de `1100 ms` tras editar, polling cada `30000 ms` mientras la pestaña es visible, eventos `online` y `focus`, y botón manual «Sincronizar ahora».
 - **Límite de tamaño:** `MAX_PAYLOAD_BYTES = 4_000_000` (medido en bytes UTF-8 con `TextEncoder`) antes de enviar a Supabase.
-- **Resolución de conflictos:** si `remote.revision !== revision` o `api.update` devuelve `null` (0 filas actualizadas porque otra sesión incrementó la revisión), o si el estado cambió durante el envío (`payload !== sent`), el store pasa a estado `'Conflicto'` sin fusionar automáticamente. El usuario elige explícitamente **Usar la nube** (`resolve = 'remote'`) o **Conservar este borrador** (`resolve = 'local'`).
+- **Auto-merge y resolución de conflictos:** cuando `remote.revision !== revision` y existe un borrador con `base`, `tryMergeEntries(base, localEntries, remoteEntries)` fusiona automáticamente cambios en claves/meses disjuntos (incluidos borrados) y reintenta `api.update` en el mismo ciclo con `refresh = true`. Si ambos dispositivos modificaron la misma clave, o tras un `replace()` completo (`base = null`), pasa a estado `'Conflicto'` para que el usuario elija explícitamente **Usar la nube** (`resolve = 'remote'`) o **Conservar este borrador** (`resolve = 'local'`).
 
 ```mermaid
 sequenceDiagram
@@ -250,21 +266,25 @@ Configuradas en [`public/_headers`](../public/_headers) (Cloudflare Pages / Netl
 - **Exportación local ([`src/utils/exportReports.js`](../src/utils/exportReports.js)):**
   - `excelBytes()` usa el generador OOXML local [`src/utils/xlsx.js`](../src/utils/xlsx.js) con `fflate` (cargado dinámicamente) y genera 3 hojas (`Resumen`, `Categorías`, `Movimientos`) con formato ARS, texto literal `inlineStr` y fórmulas reales (`SUM`, disponibles y participación).
   - `pdfBytes()` carga `jspdf` y `jspdf-autotable` dinámicamente y genera un PDF apaisado A4 en 3 secciones paginadas.
-- **UX de entrada numérica y calendario:**
+- **UX de entrada numérica, calendario, movimientos y recordatorios:**
   - `CurrencyField` en [`src/components/BudgetPlanner.jsx`](../src/components/BudgetPlanner.jsx) edita sobre un estado local `draft` y solo confirma (`onCommit`) al perder foco (`onBlur`) o presionar `Enter`, reduciendo escrituras y sincronizaciones intermedias y diferenciando campo vacío (`''`, sin presupuesto asignado) de `0`.
-  - [`src/components/Calendar.jsx`](../src/components/Calendar.jsx) soporta navegación por `calendarDay`, modales accesibles (`role="dialog"`, `aria-modal`, `Escape`) y reapertura segura únicamente de pagos históricos sin vínculo (`!m.expenseId`).
+  - [`src/components/Calendar.jsx`](../src/components/Calendar.jsx) soporta navegación por `calendarDay`, modales accesibles (`role="dialog"`, `aria-modal`, clic en backdrop, `Escape`, bloqueo de scroll y restauración de foco), edición inline de vencimientos pendientes, alta recurrente mensual (2–60 meses), eliminación de serie pendiente y reapertura segura únicamente de pagos históricos sin vínculo (`!m.expenseId`).
+  - [`src/components/MonthlyTools.jsx`](../src/components/MonthlyTools.jsx) permite crear, renombrar/editar y quitar alias de tarjeta y categorías personalizadas (protegiendo las 10 categorías base).
+  - [`src/components/ExpenseTracker.jsx`](../src/components/ExpenseTracker.jsx) integra selección de `paymentMethod`, buscador normalizado sin tildes y filtros combinados por categoría, tarjeta y persona (`addedBy`) con conteo y subtotal filtrado.
+  - [`src/utils/reminders.js`](../src/utils/reminders.js) y [`src/components/Reminders.jsx`](../src/components/Reminders.jsx) gestionan recordatorios locales configurables: **«Cargá tus gastos de hoy»** (hora, frecuencia diaria/lun-vie/cada 2 días/semanal/días personalizados y prueba inmediata) y **aviso de vencimientos próximos** con ventana de `0, 1, 2, 3, 5 o 7` días (`upcoming(db, now, daysAhead)`), deduplicación diaria y fallback toast si no hay permiso nativo, además del bloque de avisos diarios por correo para usuarios con sesión.
 
 ---
 
 ## 6. Estrategia de Testing
 
-Las pruebas se ejecutan con el runner nativo de Node (`npm test` -> `node --test`):
+Las pruebas se ejecutan con el runner nativo de Node (`npm test` -> `node --test`, **48 tests**):
 
-- **[`planner.test.js`](../planner.test.js):** verifica sobre un almacenamiento simulado en memoria las invariantes del dominio (`register`/`removeExpense`, fechas límite, aritmética en centavos, detección de escritura obsoleta, rollback en `writeEntries`, reparto de cuotas en `schedule`/`saveSchedule`, copias de presupuesto, informes anuales, proyección de cierre variable, formateo de moneda y generación real de archivos `.xlsx` y `.pdf`).
+- **[`api.test.js`](../api.test.js):** verifica mediante `createHandler` (con mocks de Supabase y Nodemailer) autorización por `CRON_SECRET`, aislamiento de fallos por destinatario en el cron, cierre SMTP en `finally`, validación de JSON malformado (`400`), JWT (`401`), cooldown (`429`), envío exclusivo a `user.email` y método `405`.
+- **[`planner.test.js`](../planner.test.js):** verifica sobre un almacenamiento simulado en memoria las invariantes del dominio (`register`/`removeExpense`, `editMaturity`, `scheduleMaturities`/`saveMaturitySchedule`, `removeSeriesPending`, `renameCardInDb`, `paymentMethod`, fechas límite, aritmética en centavos, rollback en `writeEntries`, copias de presupuesto, informes anuales, proyección de cierre variable, formateo de moneda, validación estructural del `.xlsx` generado por `fflate`/`xlsx.js` y generación real de PDF).
 - **[`cloud.test.js`](../cloud.test.js):**
-  - Levanta un **PostgreSQL real embebido en WebAssembly con `@electric-sql/pglite`**, aplica las migraciones reales ([`20261216185348_planner_spaces.sql`](../supabase/migrations/20261216185348_planner_spaces.sql) y [`20261218140500_security_hardening.sql`](../supabase/migrations/20261218140500_security_hardening.sql)) y verifica aislamiento por RLS entre titular, familiar, tercero y rol `anon`, bloqueo de mutación directa de `members` por no-titulares, rechazo de `payload` malformado, rechazo de titular/duplicados en `members`, protección anti-ráfaga de 30s en `planner_versions`, incremento atómico de `revision` y abandono controlado vía `leave_family_space`.
-  - Prueba `spaceStore`, `upcoming` y `clearAccountDrafts`: aislamiento de borradores por cuenta/espacio, limpieza selectiva sin afectar otros usuarios ni datos locales, recuperación tras error de red, detección y resolución de conflictos (`remote`/`local`), cambios concurrentes durante `api.update` y rechazo de payloads mayores a `4_000_000` bytes sin invocar `api.update`.
-  - Prueba [`src/utils/auth.js`](../src/utils/auth.js): opciones PKCE en `googleOAuthOptions`, parsing de errores OAuth en `readOAuthCallbackError`, detección de proveedor/nombre (`authProviderLabel`, `displayAccountName`), resolución de espacio por defecto (`resolveDefaultSpace`) y detección no destructiva de datos locales (`hasLocalPlannerData`).
+  - Levanta un **PostgreSQL real embebido en WebAssembly con `@electric-sql/pglite`**, aplica las 5 migraciones reales ([`20261216185348_planner_spaces.sql`](../supabase/migrations/20261216185348_planner_spaces.sql) hasta [`20261221000000_email_due_hardening.sql`](../supabase/migrations/20261221000000_email_due_hardening.sql)) y verifica aislamiento por RLS, invitaciones SHA-256, `space_member_profiles`, preferencias de correo, tolerancia de `due_maturities_to_notify` ante fechas imposibles (`2026-02-31`), `claim_test_email_slot`, anti-ráfaga en `planner_versions` y `leave_family_space`.
+  - Prueba `spaceStore`, `upcoming` (ventana configurable `0..7` días) y `clearAccountDrafts`: recuperación de borradores corruptos (`cloud-draft-corrupt:*`), códigos de estado estructurados, auto-merge por clave disjunta (`tryMergeEntries`), conflictos reales y tras `replace()`, y límite de `4_000_000` bytes.
+  - Prueba [`src/utils/auth.js`](../src/utils/auth.js), [`api/_email.js`](../api/_email.js) (escape HTML y sanitización de `subject`), [`src/utils/reminders.js`](../src/utils/reminders.js) (migración, frecuencias, horarios y deduplicación diaria) y [`src/utils/pwa.js`](../src/utils/pwa.js) (detección `standalone`, plataforma, cooldown de 14 días y visibilidad del popup).
 
 ---
 

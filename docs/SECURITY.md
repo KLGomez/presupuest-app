@@ -27,7 +27,7 @@ Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supaba
 - **Flujo OAuth PKCE y manejo de secretos:** [`src/utils/supabase.js`](../src/utils/supabase.js) fuerza `flowType: 'pkce'` para el inicio de sesión/registro con Google (`signInWithOAuth`). El `Client Secret` de Google OAuth debe cargarse únicamente en el panel de **Supabase Auth → Providers → Google** y nunca en el frontend ni en `.env`. Además, la UI utiliza un ícono SVG inline propio sin cargar avatares externos de terceros para mantener intacta la política `img-src 'self'`.
 - **Controles de sesión en [`Account.jsx`](../src/components/Account.jsx):**
   - **Salir de este espacio:** disponible para integrantes en espacios familiares compartidos.
-  - **Limpiar borradores en este equipo (`clearAccountDrafts`):** borra `cloud-draft:<uid>:*` y `planner_last_space:<uid>` sin afectar los datos locales de otras cuentas ni `planner-YYYY-MM`.
+  - **Limpiar borradores en este equipo (`clearAccountDrafts`):** borra `cloud-draft:<uid>:*`, `cloud-draft-corrupt:<uid>:*` (respaldos de cuarentena ante borradores dañados) y `planner_last_space:<uid>` sin afectar los datos locales de otras cuentas ni `planner-YYYY-MM`.
   - **Cerrar en todos los dispositivos (`scope: 'global'`):** revoca las sesiones activas en otros navegadores o dispositivos.
 - **Avisos de vencimientos por correo (`api/due-reminders.js`):**
   - El cron diario (`GET /api/due-reminders`) valida `Authorization: Bearer <CRON_SECRET>` usando `crypto.timingSafeEqual`.
