@@ -46,7 +46,7 @@ function History({report,select}) {
     </section>
 }
 
-export default function Reports() {
+export default function Reports({ userId = null }) {
     const {setSelectedMonth,categories,data,db} = usePlanner()
     const {toast} = useFeedback()
     const report = useMemo(()=>annualReport(db,data.monthKey,categories),[data,categories,db])
@@ -101,7 +101,7 @@ export default function Reports() {
         </div>
         {view === 'bi' ? (
             <div role="tabpanel" id="panel-bi" aria-labelledby="tab-bi">
-                <BiDashboard snapshot={biSnapshot} onSelectMonth={setSelectedMonth} />
+                <BiDashboard snapshot={biSnapshot} categories={categories} userId={userId} onSelectMonth={setSelectedMonth} />
             </div>
         ) : (
         <div role="tabpanel" id="panel-annual" aria-labelledby="tab-annual" className="space-y-5">

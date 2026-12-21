@@ -35,6 +35,7 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     await db.exec(readFileSync('supabase/migrations/20261218170500_member_profiles.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261218181500_email_due_notifications.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261221000000_email_due_hardening.sql','utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261221120000_ai_quota.sql','utf8'))
     await db.exec('set role anon')
     await assert.rejects(rows('select * from planner_spaces'))
     await db.exec('set role authenticated')
@@ -194,6 +195,18 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     assert.equal(firstMemberClaim, true)
     const secondMemberClaim = (await rows(`select public.claim_test_email_slot('${member}'::uuid, 300) as ok`))[0].ok
     assert.equal(secondMemberClaim, false)
+    // claim_ai_quota: bloqueado para roles cliente y atómico para service_role/postgres
+    await db.exec('set role authenticated')
+    await as(owner, 'owner@gmail.com')
+    await assert.rejects(rows(`select public.claim_ai_quota('${owner}'::uuid, 2)`))
+    await assert.rejects(rows('select * from public.ai_usage_daily'))
+    await db.exec('reset role')
+    const q1 = (await rows(`select public.claim_ai_quota('${owner}'::uuid, 2) as q`))[0].q
+    assert.deepEqual(q1, { allowed: true, used: 1, limit: 2, remaining: 1 })
+    const q2 = (await rows(`select public.claim_ai_quota('${owner}'::uuid, 2) as q`))[0].q
+    assert.deepEqual(q2, { allowed: true, used: 2, limit: 2, remaining: 0 })
+    const q3 = (await rows(`select public.claim_ai_quota('${owner}'::uuid, 2) as q`))[0].q
+    assert.deepEqual(q3, { allowed: false, used: 2, limit: 2, remaining: 0 })
 })
 
 import {buildDueReminderEmail,buildTestReminderEmail,escapeHtml,groupNotificationsByUser} from './api/_email.js'

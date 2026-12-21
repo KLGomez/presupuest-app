@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildBiSnapshot, simulateWhatIf } from './src/utils/analytics.js'
+import {
+    applyParsedExpense,
+    buildBiDiagnosisPayload,
+    hashDiagnosisPayload,
+    loadCachedDiagnosis,
+    saveCachedDiagnosis,
+} from './src/utils/ai.js'
 import { CATEGORIES } from './src/utils/constants.js'
 
 function memoryDb(initial = {}) {
@@ -172,4 +179,47 @@ test('simulateWhatIf reparte centavos exactos y determina veredictos', () => {
     const riskSim = simulateWhatIf(snap, { amount: 900000, installments: 3, monthlySavingsDelta: 0 })
     assert.equal(riskSim.verdict, 'Riesgo de déficit')
     assert.equal(riskSim.negativeMonths, 3)
+})
+
+test('helpers de IA arman payload, cachean diagnóstico y sanean gastos parseados', () => {
+    const db = memoryDb({
+        'planner-2026-12': monthJson('2026-12', {
+            income: 600000,
+            expenses: [{ id: 'e1', date: '2026-12-05', description: 'Alquiler', amount: 250000, categoryId: 'home', type: 'need' }],
+        }),
+    })
+    const snap = buildBiSnapshot(db, '2026-12', CATEGORIES, new Date(2026, 11, 15))
+    const payload = buildBiDiagnosisPayload(snap, CATEGORIES)
+    const fp = hashDiagnosisPayload(payload)
+    assert.equal(payload.month, '2026-12')
+    assert.equal(typeof fp, 'string')
+
+    const storage = memoryDb()
+    assert.equal(loadCachedDiagnosis(storage, '2026-12', fp), null)
+    saveCachedDiagnosis(storage, '2026-12', fp, { summary: 'Todo en orden' }, { remaining: 19, limit: 20 })
+    assert.equal(loadCachedDiagnosis(storage, '2026-12', fp).data.summary, 'Todo en orden')
+    assert.equal(loadCachedDiagnosis(storage, '2026-12', 'otro-hash'), null)
+
+    const outMonth = applyParsedExpense(
+        {
+            description: 'Super',
+            amount: 42500,
+            date: '2026-11-30',
+            categoryId: 'no-existe',
+            type: 'need',
+            paymentMethod: 'debit',
+            card: 'Visa',
+            mode: 'installments',
+            installments: 6,
+            confidence: 'alta',
+        },
+        { categories: CATEGORIES, cards: ['Visa'], selectedMonth: '2026-12', fallbackDate: '2026-12-15' },
+    )
+    assert.equal(outMonth.formPatch.date, '2026-12-15')
+    assert.equal(outMonth.formPatch.categoryId, 'other')
+    assert.equal(outMonth.formPatch.paymentMethod, 'credit')
+    assert.equal(outMonth.formPatch.card, 'Visa')
+    assert.equal(outMonth.mode, 'installments')
+    assert.equal(outMonth.count, '6')
+    assert.match(outMonth.note, /fuera del mes activo/)
 })
