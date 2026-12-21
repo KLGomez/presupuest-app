@@ -239,9 +239,6 @@ button:active:not(:disabled){transform:scale(.98)}
 .reminders-toggle input[type="checkbox"] {width:16px;height:16px;accent-color:var(--accent);flex-shrink:0;cursor:pointer}
 .reminders-field {display:grid;gap:4px;font-size:12px;font-weight:700;color:var(--muted)}
 .reminders-select {width:100%;min-height:38px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--canvas);color:var(--ink);font-size:13px;font-weight:600}
-.reminders-test-btn {width:100%;min-height:38px;padding:8px 12px;border-radius:10px;background:#087965;color:#fff;font-size:13px;font-weight:700;transition:filter .16s ease}
-.dark .reminders-test-btn {background:#63dfbd;color:#092d2b}
-.reminders-test-btn:hover:not(:disabled) {filter:brightness(1.07)}
 .reminders-link-btn {color:var(--accent);font-size:13px;font-weight:700;text-decoration:underline;text-underline-offset:2px;padding:2px 0;text-align:left;background:transparent}
 .reminders-status {font-size:12px;font-weight:600;color:var(--accent);line-height:1.4;margin:0}
 .reminders-error {font-size:12px;font-weight:600;color:#b91c1c;line-height:1.4;margin:0}

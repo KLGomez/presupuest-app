@@ -217,20 +217,6 @@ export default function Reminders({ userId = null }) {
         }
     }
 
-    async function sendTestEmail() {
-        setEmailBusy(true)
-        setEmailError('')
-        setEmailStatus('')
-        try {
-            const msg = await api.sendTestDueEmail()
-            setEmailStatus(msg)
-        } catch (err) {
-            setEmailError(err?.message && err.message.length < 140 ? err.message : 'No se pudo enviar el correo de prueba.')
-        } finally {
-            setEmailBusy(false)
-        }
-    }
-
     const exp = prefs.expenseReminder
     const due = prefs.dueReminder
 
@@ -427,14 +413,6 @@ export default function Reminders({ userId = null }) {
                                     </select>
                                 </label>
                                 <p className="reminders-hint">Resumen diario a las 9:00 h (llega aunque la app esté cerrada).</p>
-                                <button
-                                    type="button"
-                                    className="reminders-test-btn"
-                                    disabled={emailBusy}
-                                    onClick={sendTestEmail}
-                                >
-                                    {emailBusy ? 'Enviando…' : 'Enviar correo de prueba'}
-                                </button>
                             </>
                         )}
                         {emailStatus && <p role="status" className="reminders-status">{emailStatus}</p>}
