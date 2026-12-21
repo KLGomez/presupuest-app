@@ -27,7 +27,7 @@ flowchart TD
     LOCAL["Modo Local opcional: window.localStorage (planner-YYYY-MM, planner-categories, planner-cards)"]
     STORE["Modo Nube por cuenta: spaceStore en sync.js (cloud-draft, cuarentena corrupta, auto-merge base, 4MB)"]
     SUPA["Cliente Supabase: supabase.js (Auth PKCE + PostgREST + RPCs familia/notificaciones)"]
-    API["Serverless Vercel: api/due-reminders.js + _email.js (cron Gmail SMTP + rate limit)"]
+    API["Serverless Vercel: api/due-reminders.js + _email.js (cron Brevo API + rate limit)"]
     PG["PostgreSQL + RLS: planner_spaces, planner_versions, planner_invites, notification_preferences, maturity_email_logs"]
 
     ENTRY --> AUTH
@@ -124,7 +124,7 @@ flowchart TD
 - [`src/App.jsx`](../src/App.jsx): encadena `ThemeProvider` → `FeedbackProvider` → `PwaInstallProvider` → `LazyMotion` → `Account` → `PlannerProvider`.
   - [`src/context/ThemeContext.jsx`](../src/context/ThemeContext.jsx): persiste el tema en `planner_theme` (o detecta `prefers-color-scheme`), aplica `.dark` en `document.documentElement` y actualiza `<meta name="theme-color">`.
   - [`src/context/FeedbackContext.jsx`](../src/context/FeedbackContext.jsx): provee `toast()` no bloqueante y `confirm()` accesible (`role="alertdialog"`, *focus trap*, `Escape`, bloqueo de scroll y restauración de foco), eliminando todos los diálogos nativos `window.alert`/`window.confirm`.
-- [`api/due-reminders.js`](../api/due-reminders.js) y [`api/_email.js`](../api/_email.js): función serverless en Vercel (expone `createHandler` para pruebas) que envía resúmenes diarios de vencimientos pendientes mediante Gmail SMTP (`nodemailer`), aísla fallos por destinatario, sanitiza cabeceras (`sanitizeHeaderText`), cierra SMTP en `finally` y aplica rate limit atómico (`claim_test_email_slot`, 5 minutos) al correo de prueba autenticado.
+- [`api/due-reminders.js`](../api/due-reminders.js) y [`api/_email.js`](../api/_email.js): función serverless en Vercel (expone `createHandler` y `sendBrevoEmail` para pruebas) que envía resúmenes diarios de vencimientos pendientes mediante la API HTTP de Brevo (`POST https://api.brevo.com/v3/smtp/email`), aísla fallos por destinatario, sanitiza cabeceras (`sanitizeHeaderText`), usa timeout de 15 s y aplica rate limit atómico (`claim_test_email_slot`, 5 minutos) al correo de prueba autenticado.
 - [`src/components/Account.jsx`](../src/components/Account.jsx) (modularizado con [`src/components/account/AuthLoginForm.jsx`](../src/components/account/AuthLoginForm.jsx), [`FamilyPeople.jsx`](../src/components/account/FamilyPeople.jsx) y [`AccountBanners.jsx`](../src/components/account/AccountBanners.jsx)): implementa un patrón *render prop* `(db, key, account, author, userId)` sobre `PlannerProvider` y `Header`/`Reminders` (evitando listeners de auth duplicados):
   - Cambia `key` (mediante `generation.current`) cada vez que cambia el almacén activo, forzando un remontaje limpio de `PlannerProvider`.
   - Recuerda el último espacio abierto por usuario en `planner_last_space:<uid>` para reabrirlo automáticamente tras recargar con sesión activa.
@@ -279,7 +279,7 @@ Configuradas en [`public/_headers`](../public/_headers) (Cloudflare Pages / Netl
 
 Las pruebas se ejecutan con el runner nativo de Node (`npm test` -> `node --test`, **48 tests**):
 
-- **[`api.test.js`](../api.test.js):** verifica mediante `createHandler` (con mocks de Supabase y Nodemailer) autorización por `CRON_SECRET`, aislamiento de fallos por destinatario en el cron, cierre SMTP en `finally`, validación de JSON malformado (`400`), JWT (`401`), cooldown (`429`), envío exclusivo a `user.email` y método `405`.
+- **[`api.test.js`](../api.test.js):** verifica mediante `createHandler` y `sendBrevoEmail` (con mocks de Supabase y `fetch`) autorización por `CRON_SECRET`, aislamiento de fallos por destinatario en el cron, formato y manejo de errores HTTP de Brevo, validación de JSON malformado (`400`), JWT (`401`), cooldown (`429`), envío exclusivo a `user.email` y método `405`.
 - **[`planner.test.js`](../planner.test.js):** verifica sobre un almacenamiento simulado en memoria las invariantes del dominio (`register`/`removeExpense`, `editMaturity`, `scheduleMaturities`/`saveMaturitySchedule`, `removeSeriesPending`, `renameCardInDb`, `paymentMethod`, fechas límite, aritmética en centavos, rollback en `writeEntries`, copias de presupuesto, informes anuales, proyección de cierre variable, formateo de moneda, validación estructural del `.xlsx` generado por `fflate`/`xlsx.js` y generación real de PDF).
 - **[`cloud.test.js`](../cloud.test.js):**
   - Levanta un **PostgreSQL real embebido en WebAssembly con `@electric-sql/pglite`**, aplica las 5 migraciones reales ([`20261216185348_planner_spaces.sql`](../supabase/migrations/20261216185348_planner_spaces.sql) hasta [`20261221000000_email_due_hardening.sql`](../supabase/migrations/20261221000000_email_due_hardening.sql)) y verifica aislamiento por RLS, invitaciones SHA-256, `space_member_profiles`, preferencias de correo, tolerancia de `due_maturities_to_notify` ante fechas imposibles (`2026-02-31`), `claim_test_email_slot`, anti-ráfaga en `planner_versions` y `leave_family_space`.

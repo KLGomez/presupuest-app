@@ -32,7 +32,7 @@ Definidos en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supaba
 - **Avisos de vencimientos por correo (`api/due-reminders.js`):**
   - El cron diario (`GET /api/due-reminders`) valida `Authorization: Bearer <CRON_SECRET>` usando `crypto.timingSafeEqual`.
   - El correo de prueba (`POST /api/due-reminders` con `{ action: 'test' }`) exige un JWT válido de Supabase, aplica rate limit por usuario (`claim_test_email_slot`, 5 minutos) y envía exclusivamente a `user.email` de la sesión autenticada (nunca acepta un destinatario arbitrario).
-  - Las credenciales (`SUPABASE_SERVICE_ROLE_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `CRON_SECRET`) deben vivir solo en variables de entorno de servidor en Vercel (nunca con prefijo `VITE_`). Se recomienda usar una **Contraseña de aplicación** de Gmail dedicada con verificación en 2 pasos activada.
+  - Las credenciales (`SUPABASE_SERVICE_ROLE_KEY`, `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `CRON_SECRET`) deben vivir solo en variables de entorno de servidor en Vercel (nunca con prefijo `VITE_`). Se recomienda validar en Brevo el remitente dedicado de la app (`presupuestapp.avisos@gmail.com` o dominio propio).
 
 ### 1.3 Cabeceras HTTP de seguridad
 Configuradas tanto para **Cloudflare Pages / Netlify** ([`public/_headers`](../public/_headers)) como para **Vercel** ([`vercel.json`](../vercel.json)):

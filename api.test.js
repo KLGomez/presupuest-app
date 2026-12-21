@@ -1,14 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHandler } from './api/due-reminders.js'
+import { createHandler, sendBrevoEmail } from './api/due-reminders.js'
 
 const TEST_CONFIG = {
     supabaseUrl: 'https://test.supabase.co',
     serviceRoleKey: 'service-role-test',
-    gmailUser: 'bot@example.com',
-    gmailAppPassword: 'app-password-test',
+    brevoApiKey: 'brevo-key-test',
+    senderEmail: 'avisos@example.com',
+    senderName: 'PresupuestApp',
     cronSecret: 'super-secret-cron',
-    appUrl: 'https://planner-presupuest-app.vercel.app',
+    appUrl: 'https://planner-presupuestapp.vercel.app',
 }
 
 function mockRes() {
@@ -27,7 +28,7 @@ test('GET /api/due-reminders rechaza cron secret ausente o inválido', async () 
     const handler = createHandler({
         getConfig: () => TEST_CONFIG,
         createClient: () => { throw new Error('No debe llamar a Supabase') },
-        createTransport: () => { throw new Error('No debe abrir SMTP') },
+        sendEmail: () => { throw new Error('No debe enviar correos') },
     })
 
     const resMissing = mockRes()
@@ -39,10 +40,9 @@ test('GET /api/due-reminders rechaza cron secret ausente o inválido', async () 
     assert.equal(resBad.statusCode, 401)
 })
 
-test('GET /api/due-reminders aísla fallos por destinatario y cierra SMTP', async () => {
+test('GET /api/due-reminders aísla fallos por destinatario y continúa con el resto', async () => {
     const sentTo = []
     const logged = []
-    let closed = false
     const origError = console.error
     console.error = () => {}
     try {
@@ -60,13 +60,10 @@ test('GET /api/due-reminders aísla fallos por destinatario y cierra SMTP', asyn
                     upsert: async rows => { logged.push(...rows); return { error: null } },
                 }),
             }),
-            createTransport: () => ({
-                sendMail: async mail => {
-                    if (mail.to === 'fail@example.com') throw new Error('SMTP bounce')
-                    sentTo.push(mail.to)
-                },
-                close: () => { closed = true },
-            }),
+            sendEmail: async mail => {
+                if (mail.to === 'fail@example.com') throw new Error('Brevo bounce')
+                sentTo.push(mail.to)
+            },
         })
 
         const res = mockRes()
@@ -76,7 +73,6 @@ test('GET /api/due-reminders aísla fallos por destinatario y cierra SMTP', asyn
         assert.deepEqual(sentTo, ['ok@example.com'])
         assert.equal(logged.length, 1)
         assert.equal(logged[0].user_id, 'u2')
-        assert.equal(closed, true)
     } finally {
         console.error = origError
     }
@@ -84,7 +80,6 @@ test('GET /api/due-reminders aísla fallos por destinatario y cierra SMTP', asyn
 
 test('POST /api/due-reminders valida JSON, JWT, cooldown y envía solo al usuario autenticado', async () => {
     const sent = []
-    let closedCount = 0
     let slotAvailable = false
 
     const handler = createHandler({
@@ -100,10 +95,7 @@ test('POST /api/due-reminders valida JSON, JWT, cooldown y envía solo al usuari
                 return { data: slotAvailable, error: null }
             },
         }),
-        createTransport: () => ({
-            sendMail: async mail => { sent.push(mail) },
-            close: () => { closedCount += 1 },
-        }),
+        sendEmail: async mail => { sent.push(mail) },
     })
 
     const resBadJson = mockRes()
@@ -125,7 +117,54 @@ test('POST /api/due-reminders valida JSON, JWT, cooldown y envía solo al usuari
     assert.equal(resOk.statusCode, 200)
     assert.equal(sent.length, 1)
     assert.equal(sent[0].to, 'ana@example.com')
-    assert.equal(closedCount, 1)
+    assert.equal(sent[0].senderEmail, 'avisos@example.com')
+})
+
+test('sendBrevoEmail envía solicitud HTTP válida a Brevo y reporta errores', async () => {
+    const calls = []
+    await sendBrevoEmail({
+        apiKey: 'xkeysib-test',
+        senderEmail: 'avisos@example.com',
+        senderName: 'PresupuestApp',
+        to: 'ana@example.com',
+        toName: 'Ana',
+        subject: 'Hola',
+        text: 'Texto',
+        html: '<p>HTML</p>',
+        fetchImpl: async (url, init) => {
+            calls.push({ url, init })
+            return { ok: true, json: async () => ({ messageId: '<123>' }) }
+        },
+    })
+
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, 'https://api.brevo.com/v3/smtp/email')
+    assert.equal(calls[0].init.method, 'POST')
+    assert.equal(calls[0].init.headers['api-key'], 'xkeysib-test')
+    assert.deepEqual(JSON.parse(calls[0].init.body), {
+        sender: { name: 'PresupuestApp', email: 'avisos@example.com' },
+        to: [{ email: 'ana@example.com', name: 'Ana' }],
+        subject: 'Hola',
+        htmlContent: '<p>HTML</p>',
+        textContent: 'Texto',
+    })
+
+    await assert.rejects(
+        () => sendBrevoEmail({
+            apiKey: 'xkeysib-bad',
+            senderEmail: 'avisos@example.com',
+            to: 'ana@example.com',
+            subject: 'Hola',
+            text: 'Texto',
+            html: '<p>HTML</p>',
+            fetchImpl: async () => ({
+                ok: false,
+                status: 401,
+                text: async () => JSON.stringify({ code: 'unauthorized', message: 'Key not found' }),
+            }),
+        }),
+        /Brevo API respondió 401 — unauthorized: Key not found/,
+    )
 })
 
 test('Método no permitido devuelve 405 y cabecera Allow', async () => {
