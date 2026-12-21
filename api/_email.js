@@ -1,5 +1,13 @@
 const DEFAULT_APP_URL = 'https://planner-presupuest-app.vercel.app'
 
+export function sanitizeHeaderText(value = '', maxLen = 60) {
+    return String(value)
+        .replace(/[\r\n\t]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, maxLen)
+}
+
 export function escapeHtml(value = '') {
     return String(value)
         .replaceAll('&', '&amp;')
@@ -56,8 +64,9 @@ export function buildDueReminderEmail({ displayName = 'Hola', items = [], appUrl
     const count = items.length
     const total = items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
     const greeting = displayName && displayName !== 'Hola' ? `Hola ${displayName},` : 'Hola,'
+    const safeService = sanitizeHeaderText(items[0].service || 'Vencimiento', 60) || 'Vencimiento'
     const subject = count === 1
-        ? `PresupuestApp: tenés 1 vencimiento próximo (${items[0].service || 'Vencimiento'})`
+        ? `PresupuestApp: tenés 1 vencimiento próximo (${safeService})`
         : `PresupuestApp: tenés ${count} vencimientos próximos`
 
     const textLines = [
