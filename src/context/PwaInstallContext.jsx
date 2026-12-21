@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Share, SquarePlus, Wallet, X } from 'lucide-react'
+import { Download, Share, Smartphone, SquarePlus, Wallet, WifiOff, X, Zap } from 'lucide-react'
 import { useFeedback } from './FeedbackContext'
 import {
     detectInstallPlatform,
@@ -100,6 +100,11 @@ export function PwaInstallProvider({ children }) {
         setGuideOpen(true)
     }, [])
 
+    const openInstallModal = useCallback(() => {
+        if (isInstalled) return
+        setGuideOpen(true)
+    }, [isInstalled])
+
     const closeGuide = useCallback(() => {
         setGuideOpen(false)
     }, [])
@@ -109,6 +114,7 @@ export function PwaInstallProvider({ children }) {
         if (deferredPrompt) {
             const promptEvent = deferredPrompt
             setDeferredPrompt(null)
+            setGuideOpen(false)
             try {
                 await promptEvent.prompt()
                 const choice = await promptEvent.userChoice
@@ -143,8 +149,9 @@ export function PwaInstallProvider({ children }) {
         triggerInstall,
         guideOpen,
         openGuide,
+        openInstallModal,
         closeGuide,
-    }), [isInstalled, canPrompt, platform, popupVisible, dismissPopup, triggerInstall, guideOpen, openGuide, closeGuide])
+    }), [isInstalled, canPrompt, platform, popupVisible, dismissPopup, triggerInstall, guideOpen, openGuide, openInstallModal, closeGuide])
 
     return (
         <PwaInstallContext.Provider value={value}>
@@ -169,7 +176,9 @@ export function PwaInstallProvider({ children }) {
                                 </span>
                                 <div className="min-w-0">
                                     <h2 id="install-guide-title" className="install-guide-title">Instalá PresupuestApp</h2>
-                                    <p className="install-popup-eyebrow">Seguí estos pasos en tu dispositivo</p>
+                                    <span className="install-popup-eyebrow">
+                                        {canPrompt ? 'App para tu dispositivo' : 'Seguí estos pasos en tu dispositivo'}
+                                    </span>
                                 </div>
                             </div>
                             <button
@@ -177,42 +186,82 @@ export function PwaInstallProvider({ children }) {
                                 type="button"
                                 className="install-popup-close"
                                 onClick={closeGuide}
-                                aria-label="Cerrar instrucciones"
+                                aria-label={canPrompt ? 'Cerrar ventana de instalación' : 'Cerrar instrucciones'}
                             >
                                 <X size={18} aria-hidden="true" />
                             </button>
                         </div>
                         <div className="install-guide-body">
-                            {platform === 'ios' ? (
-                                <ol className="install-guide-steps">
-                                    <li>
-                                        <span>Tocá el botón <strong>Compartir</strong> <Share size={15} className="inline align-text-bottom" aria-hidden="true" /> en la barra de Safari.</span>
-                                    </li>
-                                    <li>
-                                        <span>Elegí <strong>«Agregar a pantalla de inicio»</strong> <SquarePlus size={15} className="inline align-text-bottom" aria-hidden="true" />.</span>
-                                    </li>
-                                    <li>
-                                        <span>Confirmá con <strong>«Agregar»</strong> para abrirla como aplicación.</span>
-                                    </li>
-                                </ol>
-                            ) : platform === 'android' ? (
-                                <ol className="install-guide-steps">
-                                    <li><span>Abrí el menú del navegador (los tres puntos <strong>⋮</strong> arriba a la derecha).</span></li>
-                                    <li><span>Elegí <strong>«Instalar aplicación»</strong> o <strong>«Agregar a la pantalla principal»</strong>.</span></li>
-                                    <li><span>Confirmá para tener acceso directo desde tu inicio.</span></li>
-                                </ol>
+                            {canPrompt ? (
+                                <>
+                                    <p className="install-guide-lead">Instalá PresupuestApp para abrirla como una aplicación más:</p>
+                                    <ul className="install-guide-benefits">
+                                        <li>
+                                            <span className="install-guide-benefit-icon" aria-hidden="true">
+                                                <Smartphone size={15} />
+                                            </span>
+                                            <span><strong>Acceso directo</strong> desde tu pantalla de inicio o escritorio.</span>
+                                        </li>
+                                        <li>
+                                            <span className="install-guide-benefit-icon" aria-hidden="true">
+                                                <WifiOff size={15} />
+                                            </span>
+                                            <span><strong>Uso sin conexión</strong> para revisar y cargar tus gastos cuando quieras.</span>
+                                        </li>
+                                        <li>
+                                            <span className="install-guide-benefit-icon" aria-hidden="true">
+                                                <Zap size={15} />
+                                            </span>
+                                            <span><strong>Liviana y sin tiendas</strong>, siempre actualizada automáticamente.</span>
+                                        </li>
+                                    </ul>
+                                    <p className="install-guide-note">
+                                        Al tocar «Instalar ahora», tu navegador mostrará una breve confirmación final.
+                                    </p>
+                                    <div className="confirm-actions">
+                                        <button type="button" className="confirm-btn-cancel" onClick={closeGuide}>
+                                            Cancelar
+                                        </button>
+                                        <button type="button" className="confirm-btn-confirm install-guide-confirm" onClick={triggerInstall}>
+                                            <Download size={16} aria-hidden="true" />
+                                            <span>Instalar ahora</span>
+                                        </button>
+                                    </div>
+                                </>
                             ) : (
-                                <ol className="install-guide-steps">
-                                    <li><span>En Chrome o Edge, buscá el ícono de <strong>instalar</strong> al final de la barra de direcciones.</span></li>
-                                    <li><span>También podés abrir el menú del navegador y elegir <strong>«Instalar PresupuestApp»</strong>.</span></li>
-                                    <li><span>La app se abrirá en su propia ventana y funcionará incluso sin conexión.</span></li>
-                                </ol>
+                                <>
+                                    {platform === 'ios' ? (
+                                        <ol className="install-guide-steps">
+                                            <li>
+                                                <span>Tocá el botón <strong>Compartir</strong> <Share size={15} className="inline align-text-bottom" aria-hidden="true" /> en la barra de Safari.</span>
+                                            </li>
+                                            <li>
+                                                <span>Elegí <strong>«Agregar a pantalla de inicio»</strong> <SquarePlus size={15} className="inline align-text-bottom" aria-hidden="true" />.</span>
+                                            </li>
+                                            <li>
+                                                <span>Confirmá con <strong>«Agregar»</strong> para abrirla como aplicación.</span>
+                                            </li>
+                                        </ol>
+                                    ) : platform === 'android' ? (
+                                        <ol className="install-guide-steps">
+                                            <li><span>Abrí el menú del navegador (los tres puntos <strong>⋮</strong> arriba a la derecha).</span></li>
+                                            <li><span>Elegí <strong>«Instalar aplicación»</strong> o <strong>«Agregar a la pantalla principal»</strong>.</span></li>
+                                            <li><span>Confirmá para tener acceso directo desde tu inicio.</span></li>
+                                        </ol>
+                                    ) : (
+                                        <ol className="install-guide-steps">
+                                            <li><span>En Chrome o Edge, buscá el ícono de <strong>instalar</strong> al final de la barra de direcciones.</span></li>
+                                            <li><span>También podés abrir el menú del navegador y elegir <strong>«Instalar PresupuestApp»</strong>.</span></li>
+                                            <li><span>La app se abrirá en su propia ventana y funcionará incluso sin conexión.</span></li>
+                                        </ol>
+                                    )}
+                                    <div className="confirm-actions">
+                                        <button type="button" className="confirm-btn-confirm" onClick={closeGuide}>
+                                            Entendido
+                                        </button>
+                                    </div>
+                                </>
                             )}
-                            <div className="confirm-actions">
-                                <button type="button" className="confirm-btn-confirm" onClick={closeGuide}>
-                                    Entendido
-                                </button>
-                            </div>
                         </div>
                     </div>
                 </div>
