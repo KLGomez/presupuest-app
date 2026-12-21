@@ -1,26 +1,45 @@
 import Account from './components/Account';
-import Reports from './components/Reports';
 import Backup from './components/Backup';
-import { useState, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { PlannerProvider, usePlanner } from './context/PlannerContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { FeedbackProvider } from './context/FeedbackContext';
 import Header from './components/Header';
 import Dashboard from './components/Dashboard';
 import ExpenseTracker from './components/ExpenseTracker';
 import BottomNav from './components/BottomNav';
 import { X } from 'lucide-react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, LazyMotion, domAnimation, m } from 'framer-motion';
 
-const PlannerLayout = ({account}) => {
+const Reports = lazy(() => import('./components/Reports'));
+
+const PlannerLayout = ({ account, userId }) => {
   const { activeTab, expenseToPrefill, setExpenseToPrefill, selectedMonth, blocked } = usePlanner();
   const [showExpensePanel, setShowExpensePanel] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
+  const panelOpen = showExpensePanel || Boolean(expenseToPrefill);
+  const lastFocusRef = useRef(null);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  useEffect(() => {
+    if (!panelOpen) return undefined;
+    lastFocusRef.current = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      const prev = lastFocusRef.current;
+      lastFocusRef.current = null;
+      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [panelOpen]);
 
   const closePanel = () => {
     setShowExpensePanel(false);
@@ -58,10 +77,14 @@ const PlannerLayout = ({account}) => {
 
   return (
     <div className="shell">
-      <Header account={account} onOpenNewExpense={() => setShowExpensePanel(true)} />
+      <Header account={account} userId={userId} onOpenNewExpense={() => setShowExpensePanel(true)} />
       <div className="wrap pb-28 md:pb-10">
         <main className="w-full">
-          {blocked ? <p role="alert">No se pudieron leer los datos. Se bloqueó la edición para proteger el original. Revisá el almacenamiento o restaurá una copia.</p> : activeTab === 'reports' ? <Reports key={selectedMonth} /> : <Dashboard onOpenNewExpense={() => setShowExpensePanel(true)} key={selectedMonth} activeSection={activeTab} />}
+          {blocked
+            ? <p role="alert">No se pudieron leer los datos. Se bloqueó la edición para proteger el original. Revisá el almacenamiento o restaurá una copia.</p>
+            : activeTab === 'reports'
+              ? <Suspense fallback={<p className="panel">Cargando informes…</p>}><Reports key={selectedMonth} /></Suspense>
+              : <Dashboard onOpenNewExpense={() => setShowExpensePanel(true)} key={selectedMonth} activeSection={activeTab} />}
         </main>
 
         {/* Mobile Bottom Navigation Bar */}
@@ -69,10 +92,10 @@ const PlannerLayout = ({account}) => {
 
         {/* Expense Panel: Responsive Bottom Sheet (Mobile) / Side Drawer (Desktop) */}
         <AnimatePresence>
-          {(showExpensePanel || expenseToPrefill) && (
+          {panelOpen && (
             <>
               {/* Backdrop */}
-              <motion.div
+              <m.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
@@ -80,7 +103,7 @@ const PlannerLayout = ({account}) => {
                 onClick={closePanel}
               />
               {/* Panel */}
-              <motion.div
+              <m.div
                 role="dialog" aria-modal="true" aria-label="Movimientos"
                 variants={panelVariants}
                 initial="hidden"
@@ -113,9 +136,9 @@ const PlannerLayout = ({account}) => {
                       <X size={20} />
                     </button>
                   </div>
-                  {blocked ? <p>Edición bloqueada</p> : <ExpenseTracker onClose={closePanel} />}
+                  {blocked ? <p>Edición bloqueada</p> : <ExpenseTracker key={expenseToPrefill?.id || selectedMonth} onClose={closePanel} />}
                 </div>
-              </motion.div>
+              </m.div>
             </>
           )}
         </AnimatePresence>
@@ -132,11 +155,15 @@ const PlannerLayout = ({account}) => {
 function App() {
   return (
     <ThemeProvider>
-      <Account>{(db, key, account, author) => (
-        <PlannerProvider db={db} key={key} author={author}>
-          <PlannerLayout account={account} />
-        </PlannerProvider>
-      )}</Account>
+      <FeedbackProvider>
+        <LazyMotion features={domAnimation} strict>
+          <Account>{(db, key, account, author, userId) => (
+            <PlannerProvider db={db} key={key} author={author}>
+              <PlannerLayout account={account} userId={userId} />
+            </PlannerProvider>
+          )}</Account>
+        </LazyMotion>
+      </FeedbackProvider>
     </ThemeProvider>
   );
 }

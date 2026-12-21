@@ -1,13 +1,15 @@
-import { defaultDate, lastDate } from '../utils/planner';
-import { useState, useRef } from 'react';
+import { defaultDate, lastDate, sumAmounts } from '../utils/planner';
+import { useMemo, useState, useRef } from 'react';
 import { usePlanner } from '../context/PlannerContext';
+import { useFeedback } from '../context/FeedbackContext';
 import { EXPENSE_TYPES, PAYMENT_METHODS, paymentMethodLabel } from '../utils/constants';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { Trash2 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m, AnimatePresence } from 'framer-motion';
 
 const ExpenseTracker = ({ onClose }) => {
     const { categories, cards, editExpense, addExpense, setFilterType, data, deleteExpense, expenseToPrefill, selectedMonth } = usePlanner();
+    const { confirm } = useFeedback();
 
     const bill = expenseToPrefill;
     const initial = {
@@ -26,6 +28,13 @@ const ExpenseTracker = ({ onClose }) => {
     const [editing, setEditing] = useState(null);
     const [mode, setMode] = useState('once');
     const [count, setCount] = useState('2');
+    const [search, setSearch] = useState('');
+    const [categoryFilter, setCategoryFilter] = useState('all');
+    const [cardFilter, setCardFilter] = useState('all');
+    const [authorFilter, setAuthorFilter] = useState('all');
+
+    const normalizeText = (value = '') =>
+        String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
     function reset() {
         setEditing(null);
@@ -53,12 +62,47 @@ const ExpenseTracker = ({ onClose }) => {
         else reset();
     };
 
-    const getCategory = (id) => categories.find(c => c.id === id) || { name: '?', color: '#ccc' };
+    const getCategory = (id) => categories.find(c => c.id === id) || { name: 'Sin categoría', color: '#94a3b8' };
+
+    const availableCards = useMemo(
+        () => [...new Set([...cards, ...data.expenses.map(e => e.card).filter(Boolean)])],
+        [cards, data.expenses]
+    );
+    const availableAuthors = useMemo(
+        () => [...new Set(data.expenses.map(e => e.addedBy).filter(Boolean))],
+        [data.expenses]
+    );
+    const query = normalizeText(search.trim());
+    const hasActiveFilters = Boolean(
+        query || categoryFilter !== 'all' || cardFilter !== 'all' || authorFilter !== 'all' || data.filterType !== 'all'
+    );
 
     const filteredExpenses = data.expenses.filter(e => {
-        if (data.filterType === 'all') return true;
-        return e.type === data.filterType;
+        if (data.filterType !== 'all' && e.type !== data.filterType) return false;
+        if (categoryFilter !== 'all' && e.categoryId !== categoryFilter) return false;
+        if (cardFilter !== 'all' && (e.card || '') !== cardFilter) return false;
+        if (authorFilter !== 'all' && (e.addedBy || '') !== authorFilter) return false;
+        if (query) {
+            const haystack = normalizeText([
+                e.description,
+                e.card,
+                paymentMethodLabel(e),
+                e.sequence,
+                getCategory(e.categoryId).name,
+                e.addedBy,
+            ].filter(Boolean).join(' '));
+            if (!haystack.includes(query)) return false;
+        }
+        return true;
     });
+    const filteredTotal = sumAmounts(filteredExpenses);
+    const clearFilters = () => {
+        setSearch('');
+        setCategoryFilter('all');
+        setCardFilter('all');
+        setAuthorFilter('all');
+        if (data.filterType !== 'all') setFilterType('all');
+    };
 
     return (
         <div className="space-y-6">
@@ -114,6 +158,7 @@ const ExpenseTracker = ({ onClose }) => {
                     <div>
                         <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide mb-1 font-sans">Categoría</label>
                         <select
+                            aria-label="Categoría"
                             value={formData.categoryId}
                             onChange={e => setFormData({ ...formData, categoryId: e.target.value })}
                             className="w-full border-2 border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-h-[44px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 focus:border-indigo-500 outline-none font-sans font-semibold text-sm"
@@ -126,6 +171,7 @@ const ExpenseTracker = ({ onClose }) => {
                     <div>
                         <label className="block text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide mb-1 font-sans">Tipo</label>
                         <select
+                            aria-label="Tipo"
                             value={formData.type}
                             onChange={e => setFormData({ ...formData, type: e.target.value })}
                             className="w-full border-2 border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-h-[44px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 focus:border-indigo-500 outline-none font-sans font-semibold text-sm"
@@ -165,7 +211,7 @@ const ExpenseTracker = ({ onClose }) => {
                                 </select>
                             </label>
                         ) : (
-                            <p className="text-xs opacity-80">Agregá el alias de tu tarjeta en Plan para llevar su resumen y dividir en cuotas.</p>
+                            <p className="text-xs opacity-80">Agregá el alias de tu tarjeta en Planificación para llevar su resumen y dividir en cuotas.</p>
                         )
                     )}
                     {formData.type === 'savings' && mode === 'once' && <label className="block">Meta del mes
@@ -203,13 +249,79 @@ const ExpenseTracker = ({ onClose }) => {
 
             {/* Expense List */}
             <div className="space-y-3">
-                <h3 className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide px-1 font-sans">
-                    Últimos gastos ({filteredExpenses.length})
-                </h3>
+                <div className="flex flex-wrap items-baseline justify-between gap-2 px-1 font-sans">
+                    <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
+                        {hasActiveFilters
+                            ? `Mostrando ${filteredExpenses.length} de ${data.expenses.length} · ${formatCurrency(filteredTotal)}`
+                            : `Últimos gastos (${filteredExpenses.length})`}
+                    </h3>
+                    {hasActiveFilters && (
+                        <button
+                            type="button"
+                            onClick={clearFilters}
+                            className="text-xs font-bold text-[var(--accent)] underline"
+                        >
+                            Limpiar filtros
+                        </button>
+                    )}
+                </div>
+                {data.expenses.length > 0 && (
+                    <div className="space-y-2 font-sans">
+                        <input
+                            type="search"
+                            aria-label="Buscar movimientos"
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                            placeholder="Buscar concepto, tarjeta o persona…"
+                            className="planner-input w-full text-sm"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                            <select
+                                aria-label="Filtrar por categoría"
+                                value={categoryFilter}
+                                onChange={e => setCategoryFilter(e.target.value)}
+                                className="planner-input flex-1 min-w-[130px] text-sm"
+                            >
+                                <option value="all">Todas las categorías</option>
+                                {categories.map(cat => (
+                                    <option key={cat.id} value={cat.id}>{cat.name}</option>
+                                ))}
+                            </select>
+                            {availableCards.length > 0 && (
+                                <select
+                                    aria-label="Filtrar por tarjeta"
+                                    value={cardFilter}
+                                    onChange={e => setCardFilter(e.target.value)}
+                                    className="planner-input flex-1 min-w-[130px] text-sm"
+                                >
+                                    <option value="all">Todas las tarjetas</option>
+                                    {availableCards.map(card => (
+                                        <option key={card} value={card}>{card}</option>
+                                    ))}
+                                </select>
+                            )}
+                            {availableAuthors.length > 0 && (
+                                <select
+                                    aria-label="Filtrar por persona"
+                                    value={authorFilter}
+                                    onChange={e => setAuthorFilter(e.target.value)}
+                                    className="planner-input flex-1 min-w-[130px] text-sm"
+                                >
+                                    <option value="all">Todas las personas</option>
+                                    {availableAuthors.map(person => (
+                                        <option key={person} value={person}>{person}</option>
+                                    ))}
+                                </select>
+                            )}
+                        </div>
+                    </div>
+                )}
                 <AnimatePresence>
                     {filteredExpenses.length === 0 ? (
                         <div className="bg-white dark:bg-slate-900/90 rounded-xl shadow-md p-8 text-center border border-slate-100 dark:border-slate-800">
-                            <p className="font-hand font-bold text-lg text-slate-300 dark:text-slate-600">Sin gastos registrados</p>
+                            <p className="font-hand font-bold text-lg text-slate-400 dark:text-slate-500">
+                                {data.expenses.length > 0 ? 'Sin resultados para estos filtros' : 'Sin gastos registrados'}
+                            </p>
                         </div>
                     ) : (
                         filteredExpenses.map((expense, i) => {
@@ -217,7 +329,7 @@ const ExpenseTracker = ({ onClose }) => {
                             const expType = EXPENSE_TYPES.find(t => t.id === expense.type);
                             const methodLabel = paymentMethodLabel(expense);
                             return (
-                                <motion.div
+                                <m.div
                                     key={expense.id}
                                     initial={{ opacity: 0, x: -10 }}
                                     animate={{ opacity: 1, x: 0 }}
@@ -236,7 +348,7 @@ const ExpenseTracker = ({ onClose }) => {
                                             <p className="font-sans font-bold text-base text-slate-700 dark:text-slate-100 truncate">
                                                 {[expense.description, expense.sequence].filter(Boolean).join(' · ')}
                                             </p>
-                                            <p className="text-[10px] text-slate-400 dark:text-slate-400 font-sans font-bold uppercase tracking-wide">
+                                            <p className="text-xs text-slate-500 dark:text-slate-400 font-sans font-bold uppercase tracking-wide">
                                                 {cat.name} • {expType?.label} • {formatDate(expense.date)}{methodLabel ? ` • ${methodLabel}` : ''}{expense.addedBy ? ` • ${expense.addedBy}` : ''}
                                             </p>
                                         </div>
@@ -253,18 +365,22 @@ const ExpenseTracker = ({ onClose }) => {
                                             formRef.current.scrollIntoView({block:'start'});
                                         }}>Editar</button>}
                                         <button
-                                            onClick={() => {
-                                                if (window.confirm(expense.maturityId ? '¿Eliminar el gasto y volver a dejar pendiente el vencimiento?' : '¿Eliminar este gasto?')) {
-                                                    if (deleteExpense(expense.id) && editing === expense.id) reset();
-                                                }
+                                            onClick={async () => {
+                                                const ok = await confirm({
+                                                    title: 'Eliminar gasto',
+                                                    message: expense.maturityId ? '¿Eliminar el gasto y volver a dejar pendiente el vencimiento?' : '¿Eliminar este gasto?',
+                                                    confirmLabel: 'Eliminar',
+                                                    tone: 'danger',
+                                                });
+                                                if (ok && deleteExpense(expense.id) && editing === expense.id) reset();
                                             }}
-                                            className="touch-target rounded-full text-slate-300 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                                            className="touch-target rounded-full text-slate-500 dark:text-slate-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors opacity-100 md:opacity-0 md:group-hover:opacity-100"
                                             aria-label="Eliminar gasto"
                                         >
                                             <Trash2 size={16} />
                                         </button>
                                     </div>
-                                </motion.div>
+                                </m.div>
                             );
                         })
                     )}

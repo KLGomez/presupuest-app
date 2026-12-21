@@ -1,13 +1,13 @@
-import {createElement} from 'react'
-import {useState} from 'react'
+import {createElement, lazy, Suspense, useState} from 'react'
 import {ArrowUpRight,ArrowDownLeft,PiggyBank,Eye,EyeOff,ChevronRight,Utensils,Bus,Lightbulb,Popcorn,HeartPulse,House,GraduationCap,CreditCard,Shapes,ReceiptText,Plus} from 'lucide-react'
 import {balances,totals,sumAmounts} from '../utils/planner'
 import {usePlanner} from '../context/PlannerContext'
 import {formatCurrency as money, formatDate} from '../utils/formatters'
 import {EXPENSE_TYPES, paymentMethodLabel} from '../utils/constants'
 import Almanac from './Almanac'
-import BudgetPlanner from './BudgetPlanner'
-import Calendar from './Calendar'
+
+const BudgetPlanner = lazy(() => import('./BudgetPlanner'))
+const Calendar = lazy(() => import('./Calendar'))
 
 const icons = {food:Utensils,transport:Bus,utilities:Lightbulb,entertainment:Popcorn,health:HeartPulse,home:House,education:GraduationCap,debt:CreditCard,savings:PiggyBank}
 const colors = ['#37c6a3','#9991f5','#f8bf63','#f38b88']
@@ -102,8 +102,8 @@ function Movements({open}){
 }
 
 export default function Dashboard({activeSection,onOpenNewExpense}){
-    if(activeSection==='calendar') return <div className="max-w-5xl mx-auto"><Calendar/></div>
-    if(activeSection==='planning') return <div className="overview"><BudgetPlanner/><div className="grid gap-5"><Almanac/><Balance/></div></div>
+    if(activeSection==='calendar') return <div className="max-w-5xl mx-auto"><Suspense fallback={<p className="panel">Cargando calendario…</p>}><Calendar/></Suspense></div>
+    if(activeSection==='planning') return <div className="overview"><Suspense fallback={<p className="panel">Cargando planificación…</p>}><BudgetPlanner/></Suspense><div className="grid gap-5"><Almanac/><Balance/></div></div>
     return <div className="overview">
         <Balance/><Almanac/><BudgetRows/><Distribution/><Movements open={onOpenNewExpense}/>
     </div>

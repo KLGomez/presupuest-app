@@ -34,6 +34,7 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     await db.exec(readFileSync('supabase/migrations/20261218164500_family_invites.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261218170500_member_profiles.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261218181500_email_due_notifications.sql','utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261221000000_email_due_hardening.sql','utf8'))
     await db.exec('set role anon')
     await assert.rejects(rows('select * from planner_spaces'))
     await db.exec('set role authenticated')
@@ -139,6 +140,8 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     assert.equal((await rows('select email_due_alerts, days_before from public.notification_preferences')).length,1)
     await assert.rejects(rows('select * from public.maturity_email_logs'))
     await assert.rejects(rows('select * from public.due_maturities_to_notify()'))
+    await assert.rejects(rows(`select public.claim_test_email_slot('${owner}'::uuid, 300)`))
+    await assert.rejects(db.exec(`update public.notification_preferences set last_test_email_at=now() where user_id='${owner}'`))
     await as(other, 'intruso@gmail.com')
     assert.equal((await rows('select * from public.notification_preferences')).length,0)
     await assert.rejects(db.exec("insert into public.notification_preferences(user_id,email_due_alerts) values ('"+owner+"',false)"))
@@ -153,6 +156,7 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
                 maturities: [
                     { id: 'm-today', service: 'Internet', amount: 12500, date: '2026-12-31', status: 'pending' },
                     { id: 'm-paid', service: 'Gas', amount: 5000, date: '2026-12-31', status: 'paid' },
+                    { id: 'm-invalid-date', service: 'Fecha imposible', amount: 1000, date: '2026-02-31', status: 'pending' },
                 ],
             },
             'planner-2027-01': {
@@ -175,6 +179,15 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     await db.exec(`insert into public.maturity_email_logs(user_id,space_id,maturity_id,due_date) values ('${owner}','${personalId}','m-today','2026-12-31'),('${owner}','${personalId}','m-jan','2027-01-02')`)
     const dueAfter = await rows("select maturity_id from public.due_maturities_to_notify('2026-12-31T12:00:00Z'::timestamptz)")
     assert.equal(dueAfter.length, 0)
+    // claim_test_email_slot: atómico para usuarios nuevos y existentes con cooldown
+    const firstOwnerClaim = (await rows(`select public.claim_test_email_slot('${owner}'::uuid, 300) as ok`))[0].ok
+    assert.equal(firstOwnerClaim, true)
+    const secondOwnerClaim = (await rows(`select public.claim_test_email_slot('${owner}'::uuid, 300) as ok`))[0].ok
+    assert.equal(secondOwnerClaim, false)
+    const firstMemberClaim = (await rows(`select public.claim_test_email_slot('${member}'::uuid, 300) as ok`))[0].ok
+    assert.equal(firstMemberClaim, true)
+    const secondMemberClaim = (await rows(`select public.claim_test_email_slot('${member}'::uuid, 300) as ok`))[0].ok
+    assert.equal(secondMemberClaim, false)
 })
 
 import {buildDueReminderEmail,buildTestReminderEmail,escapeHtml,groupNotificationsByUser} from './api/_email.js'
@@ -279,8 +292,10 @@ test('clearAccountDrafts elimina borradores y último espacio solo de la cuenta 
     const entries = new Map([
         ['cloud-draft:a:sp1', '{"revision":1}'],
         ['cloud-draft:a:sp2', '{"revision":2}'],
+        ['cloud-draft-corrupt:a:sp1', '{roto'],
         ['planner_last_space:a', 'sp1'],
         ['cloud-draft:b:sp1', '{"revision":1}'],
+        ['cloud-draft-corrupt:b:sp1', '{roto'],
         ['planner_last_space:b', 'sp1'],
         ['planner-2026-12', '{"income":100}']
     ])
@@ -290,13 +305,45 @@ test('clearAccountDrafts elimina borradores y último espacio solo de la cuenta 
         removeItem: k => entries.delete(k)
     }
     const removed = clearAccountDrafts(storage, 'a')
-    assert.equal(removed, 3)
+    assert.equal(removed, 4)
     assert.equal(entries.has('cloud-draft:a:sp1'), false)
     assert.equal(entries.has('cloud-draft:a:sp2'), false)
+    assert.equal(entries.has('cloud-draft-corrupt:a:sp1'), false)
     assert.equal(entries.has('planner_last_space:a'), false)
     assert.equal(entries.has('cloud-draft:b:sp1'), true)
+    assert.equal(entries.has('cloud-draft-corrupt:b:sp1'), true)
     assert.equal(entries.has('planner_last_space:b'), true)
     assert.equal(entries.has('planner-2026-12'), true)
+})
+
+test('spaceStore recupera borradores corruptos y emite códigos de estado estructurados', async () => {
+    const {storage,api,remote} = fixture()
+    storage.setItem('cloud-draft:a:family', '{json-truncado')
+    const store = spaceStore(storage, 'a', remote)
+    assert.equal(store.recoveredCorruptDraft, true)
+    assert.equal(store.dirty, false)
+    assert.equal(store.statusCode, 'synced')
+    assert.equal(storage.getItem('cloud-draft:a:family'), null)
+    assert.equal(storage.getItem('cloud-draft-corrupt:a:family'), '{json-truncado')
+
+    const events = []
+    store.subscribe((status, refresh, code) => events.push({ status, refresh, code }))
+    store.setItem('planner-cards', '["Visa"]')
+    assert.equal(store.statusCode, 'pending')
+    assert.deepEqual(events.at(-1), { status: 'Pendiente', refresh: false, code: 'pending' })
+
+    await store.sync({ read: async () => { throw new Error('offline') } })
+    assert.equal(store.statusCode, 'error')
+    assert.equal(events.at(-1).code, 'error')
+    assert.match(events.at(-1).status, /Sin sincronizar/)
+
+    await store.sync(api)
+    assert.equal(store.statusCode, 'synced')
+    assert.equal(events.at(-1).code, 'synced')
+
+    await store.sync({ read: async () => null })
+    assert.equal(store.statusCode, 'no_access')
+    assert.equal(events.at(-1).code, 'no_access')
 })
 
 test('googleOAuthOptions configura PKCE con selector de cuenta y redirectTo seguro', () => {
@@ -415,4 +462,58 @@ test('helpers de correo de vencimientos escapan HTML, agrupan por usuario y arma
     const testEmail = buildTestReminderEmail({ displayName: 'Ana', appUrl: 'https://planner-presupuest-app.vercel.app' })
     assert.match(testEmail.subject, /prueba/)
     assert.match(testEmail.html, /PresupuestApp/)
+    const longService = 'Luz\r\nBcc:evil@example.com ' + 'X'.repeat(80)
+    const singleEmail = buildDueReminderEmail({
+        displayName: 'Ana',
+        items: [{ user_id: 'u1', email: 'ana@gmail.com', service: longService, amount: 5000, due_date: '2026-12-20', space_kind: 'personal' }],
+        appUrl: 'https://planner-presupuest-app.vercel.app',
+    })
+    assert.equal(/[\r\n]/.test(singleEmail.subject), false)
+    const subjectService = singleEmail.subject.match(/\((.*)\)$/)?.[1] || ''
+    assert.ok(subjectService.length <= 60)
+})
+
+test('spaceStore auto-fusiona cambios en claves disjuntas y marca conflicto en la misma clave', async () => {
+    const { storage, api, remote } = fixture()
+    const a = spaceStore(storage, 'a', remote)
+    const b = spaceStore(storage, 'b', remote)
+
+    const snapNovA = readMonth(a, '2026-11')
+    saveMonth(a, snapNovA, { ...snapNovA.data, income: 1000 })
+    const snapDecB = readMonth(b, '2026-12')
+    saveMonth(b, snapDecB, { ...snapDecB.data, income: 2000 })
+
+    await a.sync(api)
+    assert.equal(remote.revision, 1)
+
+    let refreshed = false
+    b.subscribe((status, refresh, code) => {
+        if (code === 'synced' && refresh) refreshed = true
+    })
+    await b.sync(api)
+    assert.equal(b.dirty, false)
+    assert.equal(b.statusCode, 'synced')
+    assert.equal(refreshed, true)
+    assert.equal(remote.revision, 2)
+    assert.equal(readMonth(b, '2026-11').data.income, 1000)
+    assert.equal(readMonth(b, '2026-12').data.income, 2000)
+
+    // Borrado disjunto: A borra planner-2026-11 mientras B actualiza tarjetas
+    await a.sync(api)
+    a.removeItem('planner-2026-11')
+    b.setItem('planner-cards', '["Visa"]')
+    await a.sync(api)
+    await b.sync(api)
+    assert.equal(b.dirty, false)
+    assert.equal(remote.payload.entries['planner-2026-11'], undefined)
+    assert.deepEqual(remote.payload.entries['planner-cards'], ['Visa'])
+
+    // replace() establece base = null y siempre pide resolución explícita ante cambios remotos
+    await a.sync(api)
+    a.setItem('planner-cards', '["Master"]')
+    b.replace({ version: 1, entries: { 'planner-cards': ['Amex'] } })
+    await a.sync(api)
+    await b.sync(api)
+    assert.equal(b.statusCode, 'conflict')
+    assert.equal(b.dirty, true)
 })

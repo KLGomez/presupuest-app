@@ -109,7 +109,7 @@ flowchart TD
 - [`index.html`](../index.html) y [`src/main.jsx`](../src/main.jsx): registran el Service Worker (`virtual:pwa-register`, `registerType: 'autoUpdate'`) y cargan los estilos base ([`src/index.css`](../src/index.css)) junto al sistema visual Horizon ([`src/shell.css`](../src/shell.css)).
 - [`vite.config.js`](../vite.config.js):
   - **Fragmentación de dependencias (`manualChunks`):** separa `react`/`react-dom` (`vendor-react`), `framer-motion` (`vendor-motion`), `@supabase/*` (`vendor-supabase`) y `lucide-react` (`vendor-icons`).
-  - **Precache selectivo de Workbox (`globIgnores`):** excluye `exceljs`, `jspdf`, `html2canvas` y `purify` del precache del Service Worker para mantener liviana la descarga inicial de la PWA; estas librerías se cargan bajo demanda al exportar informes.
+  - **Precache selectivo de Workbox (`globIgnores`):** excluye todos los chunks `export-*.js` (`export-xlsx`, `export-pdf`, `export-pdf-canvas`, `export-pdf-purify`, `export-pdf-canvg`) del precache del Service Worker para mantener liviana la descarga inicial de la PWA; estas librerías se cargan bajo demanda al exportar informes.
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): pipeline de integración continua en Node 22 para ramas `main` y `develop` ejecutando `npm ci`, `npm run lint`, `npm test` y `npm run build`.
 
 ### 3.2 Proveedores Globales y Adaptador de Cuenta
@@ -229,6 +229,11 @@ Definido en [`supabase/migrations/20261216185348_planner_spaces.sql`](../supabas
   - **Integridad de `members`:** `save_version()` prohíbe incluir a `old.owner_id` dentro de `new.members` y rechaza UUIDs duplicados (`count(distinct x) <> cardinality(new.members)`).
   - **Protección anti-ráfaga del historial:** `save_version()` solo inserta un snapshot previo en `planner_versions` si no existe otro guardado para ese `space_id` en los últimos `30 seconds`, impidiendo desplazar las 20 versiones útiles con actualizaciones seguidas.
   - **Abandono voluntario controlado (`public.leave_family_space(uuid)`):** función RPC (`SECURITY DEFINER`, `search_path = ''`, ejecutable por `authenticated`) que activa la bandera transaccional `planner.leaving = 'on'` y remueve exclusivamente a `auth.uid()` de `members` en un espacio `'family'` sin alterar `payload`. Fuera de esa RPC, `save_version()` sigue bloqueando toda mutación de `members` por no-titulares.
+- **Migraciones incrementales posteriores:**
+  - [`20261218164500_family_invites.sql`](../supabase/migrations/20261218164500_family_invites.sql): tabla `planner_invites` (solo `token_hash` SHA-256, vencimiento de 72 h) y RPCs `create_family_invite`, `accept_family_invite`, `revoke_family_invite` y `decline_family_invite`.
+  - [`20261218170500_member_profiles.sql`](../supabase/migrations/20261218170500_member_profiles.sql): RPC `space_member_profiles(uuid)` que expone únicamente `id`, `display_name` e `is_owner` sin correos completos.
+  - [`20261218181500_email_due_notifications.sql`](../supabase/migrations/20261218181500_email_due_notifications.sql): tabla `notification_preferences` (con validación de zona horaria), registro anti-duplicado `maturity_email_logs` y RPC `due_maturities_to_notify` exclusiva de `service_role`.
+  - [`20261221000000_email_due_hardening.sql`](../supabase/migrations/20261221000000_email_due_hardening.sql): columna `last_test_email_at` (protegida por privilegios de columna), políticas RLS con `(select auth.uid())`, función `planner_internal.safe_date` en `due_maturities_to_notify` y RPC atómica `claim_test_email_slot` para rate limit de correos de prueba.
 
 ### 4.3 Cabeceras HTTP y Política de Seguridad
 Configuradas en [`public/_headers`](../public/_headers) (Cloudflare Pages / Netlify) y [`vercel.json`](../vercel.json), y detalladas junto al checklist operativo en [`docs/SECURITY.md`](./SECURITY.md):
@@ -243,7 +248,7 @@ Configuradas en [`public/_headers`](../public/_headers) (Cloudflare Pages / Netl
   - `annualReport()` lee los 12 meses del año activo (más diciembre previo si se compara enero), aislando meses `'Sin datos'` o con `'Error de lectura'` sin abortar el resumen anual.
   - `summarize()` calcula la proyección de cierre (`closing = projected - extra`) extrapolando únicamente el gasto diario variable transcurrido hasta `now.getDate()` en el mes actual (excluye ahorros, pagos vinculados por `maturityId` y cuotas/series con `sequence`).
 - **Exportación local ([`src/utils/exportReports.js`](../src/utils/exportReports.js)):**
-  - `excelBytes()` carga `exceljs` dinámicamente y genera 3 hojas (`Resumen`, `Categorías`, `Movimientos`) con formato ARS y fórmulas reales (`SUM`, disponibles y participación).
+  - `excelBytes()` usa el generador OOXML local [`src/utils/xlsx.js`](../src/utils/xlsx.js) con `fflate` (cargado dinámicamente) y genera 3 hojas (`Resumen`, `Categorías`, `Movimientos`) con formato ARS, texto literal `inlineStr` y fórmulas reales (`SUM`, disponibles y participación).
   - `pdfBytes()` carga `jspdf` y `jspdf-autotable` dinámicamente y genera un PDF apaisado A4 en 3 secciones paginadas.
 - **UX de entrada numérica y calendario:**
   - `CurrencyField` en [`src/components/BudgetPlanner.jsx`](../src/components/BudgetPlanner.jsx) edita sobre un estado local `draft` y solo confirma (`onCommit`) al perder foco (`onBlur`) o presionar `Enter`, reduciendo escrituras y sincronizaciones intermedias y diferenciando campo vacío (`''`, sin presupuesto asignado) de `0`.

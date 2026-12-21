@@ -23,11 +23,11 @@ export default defineConfig([
       },
     },
     rules: {
-      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]|motion' }],
+      'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]|^m$|motion' }],
     },
   },
   {
-    files: ['api/**/*.js'],
+    files: ['api/**/*.js', '*.test.js'],
     languageOptions: {
       globals: globals.node,
     },

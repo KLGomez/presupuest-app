@@ -21,6 +21,7 @@ const BottomNav = ({ onOpenNewExpense }) => {
         {/* Tablero */}
         <button
           onClick={() => handleTabChange('dashboard')}
+          aria-current={activeTab === 'dashboard' ? 'page' : undefined}
           className={`flex flex-col items-center justify-center flex-1 min-h-[48px] py-1 rounded-xl transition-all ${
             activeTab === 'dashboard'
               ? 'text-indigo-600 dark:text-indigo-400 font-bold'
@@ -36,6 +37,7 @@ const BottomNav = ({ onOpenNewExpense }) => {
         {/* Plan */}
         <button
           onClick={() => handleTabChange('planning')}
+          aria-current={activeTab === 'planning' ? 'page' : undefined}
           className={`flex flex-col items-center justify-center flex-1 min-h-[48px] py-1 rounded-xl transition-all ${
             activeTab === 'planning'
               ? 'text-indigo-600 dark:text-indigo-400 font-bold'
@@ -52,7 +54,7 @@ const BottomNav = ({ onOpenNewExpense }) => {
         <div className="flex flex-col items-center justify-center flex-1">
           <button
             onClick={handleNewExpenseClick}
-            className="-mt-5 w-13 h-13 rounded-2xl bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shadow-lg shadow-indigo-600/40 active:scale-95 hover:bg-indigo-700 dark:hover:bg-indigo-600 transition-all border-4 border-[#f8f6f2] dark:border-[#090d16]"
+            className="-mt-5 w-13 h-13 rounded-2xl bg-indigo-600 dark:bg-indigo-500 text-white flex items-center justify-center shadow-lg shadow-indigo-600/40 active:scale-95 hover:bg-indigo-700 dark:hover:bg-indigo-600 transition-all border-4 border-[var(--canvas)]"
             aria-label="Nuevo Gasto"
           >
             <Plus size={26} strokeWidth={2.5} />
@@ -63,6 +65,7 @@ const BottomNav = ({ onOpenNewExpense }) => {
         {/* Calendario */}
         <button
           onClick={() => handleTabChange('calendar')}
+          aria-current={activeTab === 'calendar' ? 'page' : undefined}
           className={`flex flex-col items-center justify-center flex-1 min-h-[48px] py-1 rounded-xl transition-all ${
             activeTab === 'calendar'
               ? 'text-indigo-600 dark:text-indigo-400 font-bold'
@@ -77,6 +80,7 @@ const BottomNav = ({ onOpenNewExpense }) => {
         {/* Informes */}
         <button
           onClick={() => handleTabChange('reports')}
+          aria-current={activeTab === 'reports' ? 'page' : undefined}
           className={`flex flex-col items-center justify-center flex-1 min-h-[48px] py-1 rounded-xl transition-all ${
             activeTab === 'reports'
               ? 'text-indigo-600 dark:text-indigo-400 font-bold'

@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePlanner } from '../context/PlannerContext';
+import { useFeedback } from '../context/FeedbackContext';
 import { EXPENSE_TYPES } from '../utils/constants';
 import { formatCurrency } from '../utils/formatters';
-import NoteCard from './ui/NoteCard';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Check, AlertCircle, ArrowRight, Trash2, X } from 'lucide-react';
+import { lastDate } from '../utils/planner';
+import { m, AnimatePresence } from 'framer-motion';
+import { Check, AlertCircle, ArrowRight, Pencil, Trash2, X } from 'lucide-react';
 
 const TYPE_COLORS = {
     need: '#6366f1', // indigo
@@ -18,14 +19,47 @@ const Calendar = () => {
         selectedMonth, calendarDay, setCalendarDay,
         data,
         addMaturity,
+        editMaturity,
         reopenMaturity,
         deleteMaturity,
+        deleteSeriesPending,
 
         setExpenseToPrefill,
     } = usePlanner();
+    const { confirm, toast } = useFeedback();
+    const lastTriggerRef = useRef(null);
 
     const selectedDay = calendarDay;
     const setSelectedDay = setCalendarDay;
+    const [editingMaturityId, setEditingMaturityId] = useState(null);
+
+    const closeDayModal = () => {
+        setEditingMaturityId(null);
+        setSelectedDay(null);
+    };
+
+    useEffect(() => {
+        if (!selectedDay) return undefined;
+        lastTriggerRef.current = document.activeElement;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                setEditingMaturityId(null);
+                setSelectedDay(null);
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.body.style.overflow = previousOverflow;
+            document.removeEventListener('keydown', onKeyDown);
+            const prev = lastTriggerRef.current;
+            lastTriggerRef.current = null;
+            if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+                prev.focus();
+            }
+        };
+    }, [selectedDay, setSelectedDay]);
 
     // ── Calendar grid calculation ──────────────────────────────────────────
     const [year, month] = selectedMonth.split('-').map(Number);
@@ -42,7 +76,18 @@ const Calendar = () => {
         service: '',
         amount: '',
         type: EXPENSE_TYPES[0].id,
+        date: '',
     });
+
+    const resetForm = (day = selectedDay) => {
+        setEditingMaturityId(null);
+        setFormData({
+            service: '',
+            amount: '',
+            type: EXPENSE_TYPES[0].id,
+            date: day ? selectedMonth + '-' + String(day).padStart(2, '0') : selectedMonth + '-01',
+        });
+    };
 
     // ── Helpers ────────────────────────────────────────────────────────────
     const getDayMaturities = (day) => {
@@ -74,31 +119,83 @@ const Calendar = () => {
     // ── Handlers ───────────────────────────────────────────────────────────
     const handleDayClick = (day) => {
         setSelectedDay(day);
-        setFormData({ service: '', amount: '', type: EXPENSE_TYPES[0].id });
+        resetForm(day);
+    };
+
+    const handleStartEdit = (maturity) => {
+        setEditingMaturityId(maturity.id);
+        setFormData({
+            service: maturity.service,
+            amount: String(maturity.amount),
+            type: maturity.type || EXPENSE_TYPES[0].id,
+            date: maturity.date,
+        });
     };
 
     const handleSaveMaturity = (e) => {
         e.preventDefault();
         const service = formData.service.trim();
         const amount = Number(formData.amount);
+        const date = formData.date || (selectedMonth + '-' + String(selectedDay).padStart(2, '0'));
         if (!service || !Number.isFinite(amount) || amount <= 0) return;
 
+        if (editingMaturityId) {
+            if (editMaturity(editingMaturityId, { service, amount, type: formData.type, date })) {
+                toast('Vencimiento actualizado.', { tone: 'success' });
+                const newDay = Number(date.slice(-2));
+                if (newDay !== selectedDay) setSelectedDay(newDay);
+                resetForm(newDay);
+            }
+            return;
+        }
+
         if (addMaturity({
-            ...formData, service,
+            service,
             amount,
-            date: selectedMonth + '-' + String(selectedDay).padStart(2, '0'),
+            type: formData.type,
+            date,
         })) {
-            setFormData({ service: '', amount: '', type: EXPENSE_TYPES[0].id });
+            resetForm(selectedDay);
         }
     };
 
     const handleConvertToExpense = (maturity) => {
+        setEditingMaturityId(null);
         setExpenseToPrefill(maturity);
         setSelectedDay(null);
     };
 
-    const handleDelete = (id) => {
-        if (window.confirm('¿Eliminar este vencimiento?')) deleteMaturity(id);
+    const handleDelete = async (id) => {
+        const ok = await confirm({
+            title: 'Eliminar vencimiento',
+            message: '¿Eliminar este vencimiento?',
+            confirmLabel: 'Eliminar',
+            tone: 'danger',
+        });
+        if (ok) {
+            if (editingMaturityId === id) resetForm(selectedDay);
+            deleteMaturity(id);
+        }
+    };
+
+    const handleDeleteSeries = async (seriesId) => {
+        const ok = await confirm({
+            title: 'Eliminar serie pendiente',
+            message: 'Se eliminarán este vencimiento y los pagos pendientes futuros de esta serie. Los gastos ya pagados se conservarán. ¿Continuar?',
+            confirmLabel: 'Eliminar serie',
+            tone: 'danger',
+        });
+        if (!ok) return;
+        const removed = deleteSeriesPending(seriesId);
+        if (removed > 0) {
+            setEditingMaturityId(null);
+            toast(
+                removed === 1
+                    ? 'Se eliminó 1 vencimiento pendiente de la serie.'
+                    : `Se eliminaron ${removed} vencimientos pendientes de la serie.`,
+                { tone: 'success' }
+            );
+        }
     };
 
     // ── Type label helper ──────────────────────────────────────────────────
@@ -108,7 +205,7 @@ const Calendar = () => {
     // ── Render ─────────────────────────────────────────────────────────────
     return (
         <div className="w-full relative">
-            <NoteCard color="white" type="taped" className="overflow-visible">
+            <section className="panel overflow-visible">
                 <h2 className="text-xl sm:text-2xl font-bold font-hand text-slate-700 dark:text-slate-100 mb-4 sm:mb-6 flex items-center justify-between">
                     <span>Vencimientos del mes</span>
                     <div className="text-xs font-sans text-slate-400 dark:text-slate-500 font-normal">
@@ -118,7 +215,7 @@ const Calendar = () => {
 
                 {/* ── Day-of-week headers ── */}
                 <div className="grid grid-cols-7 gap-1 sm:gap-3 mb-3 font-sans">
-                    {['Lun', 'Mar', 'Mié', 'Jue', 'Vié', 'Sáb', 'Dom'].map(d => (
+                    {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(d => (
                         <div key={d} className="text-center font-bold text-slate-500 dark:text-slate-400 py-1 sm:py-2 text-xs sm:text-sm border-b-2 border-neutral-200 dark:border-slate-800">
                             {d}
                         </div>
@@ -142,7 +239,7 @@ const Calendar = () => {
                             return (
                                 <button
                                     type="button"
-                                    aria-label={day + ' · ' + maturities.length + ' vencimientos'}
+                                    aria-label={day + ' · ' + maturities.length + (maturities.length === 1 ? ' vencimiento' : ' vencimientos')}
                                     aria-current={isCurrentDay ? 'date' : undefined}
                                     key={day}
                                     onClick={() => handleDayClick(day)}
@@ -166,13 +263,13 @@ const Calendar = () => {
 
                                     {/* Alert icon — pulsing if overdue + pending */}
                                     {isAlert && (
-                                        <motion.div
+                                        <m.div
                                             animate={{ scale: [1, 1.25, 1], opacity: [1, 0.6, 1] }}
                                             transition={{ repeat: Infinity, duration: 1.4 }}
                                             className="absolute top-1.5 right-1.5 text-red-500"
                                         >
                                             <AlertCircle size={14} />
-                                        </motion.div>
+                                        </m.div>
                                     )}
 
                                     {/* Maturity dots — color by type */}
@@ -191,19 +288,25 @@ const Calendar = () => {
                         })}
                     </div>
                 </div>{/* end overflow-x-auto */}
-            </NoteCard>
+            </section>
 
             {/* ── Day popup ─────────────────────────────────────────────── */}
             <AnimatePresence>
                 {selectedDay && (
-                    <div role="dialog" aria-modal="true" aria-label="Vencimientos del día" onKeyDown={e=>{if(e.key==='Escape') setSelectedDay(null)}} className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 transition-opacity">
-                        <motion.div
-                            initial={{ scale: 0.88, opacity: 0, y: 20 }}
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Vencimientos del día"
+                        onMouseDown={e => { if (e.target === e.currentTarget) closeDayModal(); }}
+                        className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 transition-opacity"
+                    >
+                        <m.div
+                            initial={{ scale: 0.92, opacity: 0, y: 16 }}
                             animate={{ scale: 1, opacity: 1, y: 0 }}
-                            exit={{ scale: 0.88, opacity: 0, y: 20 }}
+                            exit={{ scale: 0.92, opacity: 0, y: 16 }}
                             className="max-w-md w-full"
                         >
-                            <NoteCard color="white" type="plain" className="shadow-2xl">
+                            <div className="panel shadow-2xl">
 
                                 {/* Header */}
                                 <div className="flex justify-between items-center mb-4 border-b border-slate-200 dark:border-slate-700 pb-2">
@@ -211,7 +314,7 @@ const Calendar = () => {
                                         {new Date(year, month-1, selectedDay).toLocaleDateString('es-AR',{day:'numeric',month:'long'})}
                                     </h3>
                                     <button
-                                        onClick={() => setSelectedDay(null)}
+                                        onClick={closeDayModal}
                                         className="touch-target rounded-full text-slate-400 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-100 transition-colors"
                                         aria-label="Cerrar modal de día"
                                     >
@@ -252,7 +355,7 @@ const Calendar = () => {
                                                         {getTypeLabel(m.type)}
                                                     </span>
 
-                                                    <div className="flex items-center gap-1.5 ml-auto">
+                                                    <div className="flex items-center gap-1.5 ml-auto flex-wrap justify-end">
                                                         {/* Toggle paid/pending */}
                                                         <button
                                                             disabled={!isPaid || !!m.expenseId}
@@ -269,6 +372,19 @@ const Calendar = () => {
                                                             )}
                                                         </button>
 
+                                                        {/* Edit pending maturity */}
+                                                        {!isPaid && !m.expenseId && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleStartEdit(m)}
+                                                                className="touch-target w-10 h-10 rounded-lg text-slate-500 dark:text-slate-400 hover:text-[var(--accent)] hover:bg-[var(--wash)] transition-colors"
+                                                                title="Editar vencimiento"
+                                                                aria-label="Editar vencimiento"
+                                                            >
+                                                                <Pencil size={15} />
+                                                            </button>
+                                                        )}
+
                                                         {/* Convert to real expense (only if pending) */}
                                                         {!isPaid && (
                                                             <button
@@ -280,10 +396,21 @@ const Calendar = () => {
                                                             </button>
                                                         )}
 
+                                                        {/* Delete whole pending series */}
+                                                        {!isPaid && !m.expenseId && m.seriesId && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteSeries(m.seriesId)}
+                                                                className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                                                            >
+                                                                Eliminar serie
+                                                            </button>
+                                                        )}
+
                                                         {/* Delete */}
                                                         <button
                                                             hidden={!!m.expenseId} onClick={() => handleDelete(m.id)}
-                                                            className="touch-target w-10 h-10 rounded-lg text-slate-300 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                                                            className="touch-target w-10 h-10 rounded-lg text-slate-500 dark:text-slate-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                                                             title="Eliminar vencimiento"
                                                             aria-label="Eliminar vencimiento"
                                                         >
@@ -302,12 +429,26 @@ const Calendar = () => {
                                     )}
                                 </div>
 
-                                {/* Add-new form */}
+                                {/* Add / edit form */}
                                 <form onSubmit={handleSaveMaturity} className="bg-slate-50/90 dark:bg-slate-800/90 p-4 sm:p-5 rounded-xl border border-slate-200/80 dark:border-slate-700 space-y-3 font-sans">
-                                    <p className="text-[11px] font-bold uppercase tracking-widest text-teal-800 dark:text-teal-300 mb-1">Nuevo vencimiento</p>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-[11px] font-bold uppercase tracking-widest text-teal-800 dark:text-teal-300">
+                                            {editingMaturityId ? 'Editar vencimiento' : 'Nuevo vencimiento'}
+                                        </p>
+                                        {editingMaturityId && (
+                                            <button
+                                                type="button"
+                                                className="text-xs font-bold underline text-[var(--accent)]"
+                                                onClick={() => resetForm(selectedDay)}
+                                            >
+                                                Cancelar edición
+                                            </button>
+                                        )}
+                                    </div>
 
                                     <input
                                         required
+                                        aria-label="Nombre del servicio"
                                         className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 font-semibold text-base text-slate-700 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-500 focus:outline-none min-h-[40px] py-1"
                                         placeholder="Nombre del servicio (ej: Luz)"
                                         value={formData.service}
@@ -319,6 +460,7 @@ const Calendar = () => {
                                         <input
                                             required
                                             type="number"
+                                            aria-label="Monto del vencimiento"
                                             className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 font-bold text-slate-700 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-500 focus:outline-none text-base min-h-[40px] py-1 tabular-nums"
                                             placeholder="$0.00"
                                             value={formData.amount}
@@ -327,6 +469,7 @@ const Calendar = () => {
                                             onChange={e => setFormData({ ...formData, amount: e.target.value })}
                                         />
                                         <select
+                                            aria-label="Tipo de vencimiento"
                                             className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 text-sm font-semibold text-slate-700 dark:text-slate-100 dark:bg-slate-800 focus:outline-none min-h-[40px] py-1"
                                             value={formData.type}
                                             onChange={e => setFormData({ ...formData, type: e.target.value })}
@@ -337,16 +480,29 @@ const Calendar = () => {
                                         </select>
                                     </div>
 
+                                    {editingMaturityId && (
+                                        <input
+                                            required
+                                            type="date"
+                                            aria-label="Fecha del vencimiento"
+                                            min={selectedMonth + '-01'}
+                                            max={lastDate(selectedMonth)}
+                                            className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 text-sm font-semibold text-slate-700 dark:text-slate-100 focus:outline-none min-h-[40px] py-1"
+                                            value={formData.date}
+                                            onChange={e => setFormData({ ...formData, date: e.target.value })}
+                                        />
+                                    )}
+
                                     <button
                                         type="submit"
                                         className="w-full min-h-[44px] bg-indigo-600 text-white rounded-xl py-2 font-bold text-base hover:bg-slate-700 dark:hover:bg-indigo-500 active:scale-[0.99] transition-all mt-2 shadow-sm"
                                     >
-                                        Guardar vencimiento
+                                        {editingMaturityId ? 'Guardar cambios' : 'Guardar vencimiento'}
                                     </button>
                                 </form>
 
-                            </NoteCard>
-                        </motion.div>
+                            </div>
+                        </m.div>
                     </div>
                 )}
             </AnimatePresence>

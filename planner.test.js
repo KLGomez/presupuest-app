@@ -206,19 +206,86 @@ test('La proyección usa solo gastos variables ya transcurridos', () => {
 })
 
 test('Excel conserva valores, fórmulas y conceptos como texto. PDF genera tablas', async () => {
-    const {default:ExcelJS} = await import('exceljs')
+    const { unzipSync, strFromU8 } = await import('fflate')
     const db = memory()
     db.setItem(key,JSON.stringify(register(month,{...payment,description:'=1+1'})))
     const report = annualReport(db,'2026-11',[])
-    const book = new ExcelJS.Workbook()
-    await book.xlsx.load(await excelBytes(report))
-    assert.equal(book.worksheets.length,3)
-    assert.equal(book.getWorksheet('Resumen').getCell('E16').result,100)
-    assert.equal(book.getWorksheet('Resumen').getCell('E14').formula,'B14-C14-D14')
-    assert.equal(book.getWorksheet('Movimientos').getCell('C4').value,'=1+1')
+    const files = unzipSync(await excelBytes(report))
+    for (const part of ['[Content_Types].xml','_rels/.rels','xl/workbook.xml','xl/styles.xml','xl/worksheets/sheet1.xml','xl/worksheets/sheet2.xml','xl/worksheets/sheet3.xml']) {
+        assert.ok(files[part], 'Falta ' + part)
+    }
+    const workbook = strFromU8(files['xl/workbook.xml'])
+    assert.equal((workbook.match(/<sheet /g) || []).length, 3)
+    assert.match(workbook, /name="Resumen"/)
+    assert.match(workbook, /name="Categorías"/)
+    assert.match(workbook, /name="Movimientos"/)
+    const summary = strFromU8(files['xl/worksheets/sheet1.xml'])
+    assert.match(summary, /<c r="E14"[^>]*><f>B14-C14-D14<\/f>/)
+    assert.match(summary, /<c r="E16"[^>]*><f>SUM\(E4:E15\)<\/f><v>100<\/v><\/c>/)
+    const categories = strFromU8(files['xl/worksheets/sheet2.xml'])
+    assert.match(categories, /IF\(Resumen!\$G\$16=0,0,B4\/Resumen!\$G\$16\)/)
+    assert.match(categories, /<autoFilter /)
+    const movements = strFromU8(files['xl/worksheets/sheet3.xml'])
+    assert.match(movements, /<c r="C4"[^>]*t="inlineStr"><is><t xml:space="preserve">=1\+1<\/t><\/is><\/c>/)
+    assert.equal(movements.includes('<f>'), false)
     const pdf = new TextDecoder().decode(await pdfBytes(report))
     assert.match(pdf,/^%PDF/)
     assert.match(pdf,/\/Count 3\b/)
+})
+
+import { editMaturity, removeSeriesPending, renameCardInDb } from './src/utils/planner.js'
+
+test('editMaturity actualiza vencimientos pendientes y rechaza pagados o fuera de mes', () => {
+    const edited = editMaturity(month, 'a', { service: '  Luz EDESUR ', amount: 150.5, date: '2026-11-22', type: 'debt' })
+    assert.deepEqual(edited.maturities[0], {
+        id: 'a',
+        service: 'Luz EDESUR',
+        amount: 150.5,
+        date: '2026-11-22',
+        type: 'debt',
+        status: 'pending',
+    })
+    assert.throws(() => editMaturity(month, 'a', { service: 'Luz', amount: 150, date: '2026-12-01', type: 'need' }))
+    const paid = register(month, payment)
+    assert.throws(() => editMaturity(paid, 'a', { service: 'Luz', amount: 150, date: '2026-11-22', type: 'need' }))
+})
+
+test('removeSeriesPending borra cuotas pendientes futuras, conserva pagados y aborta si un mes está dañado', () => {
+    const db = memory()
+    saveSchedule(db, readMonth(db, '2026-12'), purchase, 'installments', 3)
+    const dec = readMonth(db, '2026-12').data
+    const seriesId = dec.expenses[0].seriesId
+    const res = removeSeriesPending(db, '2026-12', seriesId)
+    assert.equal(res.removedCount, 2)
+    assert.equal(readMonth(db, '2026-12').data.expenses.length, 1)
+    assert.equal(readMonth(db, '2027-01').data.maturities.length, 0)
+    assert.equal(readMonth(db, '2027-02').data.maturities.length, 0)
+
+    const db2 = memory()
+    saveSchedule(db2, readMonth(db2, '2026-12'), purchase, 'installments', 3)
+    const series2 = readMonth(db2, '2026-12').data.expenses[0].seriesId
+    db2.setItem('planner-2027-02', '{roto')
+    assert.throws(() => removeSeriesPending(db2, '2026-12', series2))
+    assert.equal(readMonth(db2, '2027-01').data.maturities.length, 1)
+})
+
+test('renameCardInDb renombra en catálogo y en múltiples meses de forma atómica', () => {
+    const db = memory()
+    db.setItem('planner-cards', JSON.stringify(['Demo', 'Otra']))
+    saveSchedule(db, readMonth(db, '2026-12'), purchase, 'installments', 3)
+    const snapshot = {
+        ...readMonth(db, '2026-12'),
+        cards: ['Demo', 'Otra'],
+        cardRaw: db.getItem('planner-cards'),
+    }
+    assert.throws(() => renameCardInDb(db, snapshot, 'Demo', 'Visa 2'))
+    assert.throws(() => renameCardInDb(db, snapshot, 'Demo', 'otra'))
+    const result = renameCardInDb(db, snapshot, 'Demo', 'Visa Titular')
+    assert.deepEqual(result.cards, ['Visa Titular', 'Otra'])
+    assert.equal(JSON.parse(db.getItem('planner-cards'))[0], 'Visa Titular')
+    assert.equal(readMonth(db, '2026-12').data.expenses[0].card, 'Visa Titular')
+    assert.equal(readMonth(db, '2027-01').data.maturities[0].card, 'Visa Titular')
+    assert.equal(readMonth(db, '2027-02').data.maturities[0].card, 'Visa Titular')
 })
 
 import {formatCurrency} from './src/utils/formatters.js'

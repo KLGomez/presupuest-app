@@ -34,7 +34,7 @@ const FEATURES = [
   {
     icon: Users,
     title: 'Espacio personal y familiar',
-    description: 'Mantené tu presupuesto individual y sumá espacios compartidos opcionales por ID de cuenta.',
+    description: 'Mantené tu presupuesto individual e invitá personas por enlace o correo de Google a un espacio compartido.',
   },
 ];
 

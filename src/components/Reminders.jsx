@@ -3,7 +3,7 @@ import {useEffect, useState} from 'react'
 import {usePlanner} from '../context/PlannerContext'
 import {upcoming} from '../utils/sync'
 import {formatDate} from '../utils/formatters'
-import {api, supabase} from '../utils/supabase'
+import {api} from '../utils/supabase'
 
 const DEFAULT_TZ = 'America/Argentina/Buenos_Aires'
 
@@ -15,7 +15,7 @@ function browserTimezone() {
     }
 }
 
-export default function Reminders() {
+export default function Reminders({ userId = null }) {
     const {db,data,setSelectedMonth,setActiveTab} = usePlanner()
     const [now,setNow] = useState(()=>new Date())
     const supported = 'Notification' in window
@@ -24,7 +24,6 @@ export default function Reminders() {
         catch {return false}
     })
     const [error,setError] = useState('')
-    const [userId,setUserId] = useState(null)
     const [emailPrefs,setEmailPrefs] = useState({
         email_due_alerts: false,
         days_before: 1,
@@ -39,28 +38,6 @@ export default function Reminders() {
         const timer = setInterval(tick,60000)
         window.addEventListener('focus',tick)
         return ()=>{clearInterval(timer);window.removeEventListener('focus',tick)}
-    },[])
-
-    useEffect(()=>{
-        let active = true
-        supabase.auth.getSession().then(({data: sessionData})=>{
-            if (!active) return
-            setUserId(sessionData?.session?.user?.id || null)
-        }).catch(()=>{})
-        const {data: sub} = supabase.auth.onAuthStateChange((_event, session)=>{
-            if (!active) return
-            const nextUid = session?.user?.id || null
-            setUserId(nextUid)
-            if (!nextUid) {
-                setEmailPrefs({ email_due_alerts: false, days_before: 1, timezone: browserTimezone() })
-                setEmailStatus('')
-                setEmailError('')
-            }
-        })
-        return ()=>{
-            active = false
-            sub.subscription.unsubscribe()
-        }
     },[])
 
     useEffect(()=>{
@@ -87,7 +64,7 @@ export default function Reminders() {
         if (!enabled || !count || localStorage.getItem('planner_alert_day')===day) return
         async function notify() {
             const text = 'Hay vencimientos pendientes para hoy o los próximos tres días.'
-            const options = {body:text,tag:'planner-due',icon:'/pwa-192x192.svg'}
+            const options = {body:text,tag:'planner-due',icon:'/pwa-192x192.png'}
             const worker = await navigator.serviceWorker?.getRegistration()
             if (worker?.active) await worker.showNotification('PresupuestApp',options)
             else new Notification('PresupuestApp',options)
