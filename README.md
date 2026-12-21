@@ -39,7 +39,7 @@ Esta app te da un lugar centralizado para registrar, clasificar y anticipar todo
 - ⚛️ **React 19 + Vite 7** — UI declarativa con hooks, Context API y PWA instalable (`vite-plugin-pwa`)
 - 🎨 **Tailwind CSS v4 + `shell.css`** — Diseño responsive con modo claro/oscuro y tokens propios
 - 🎬 **Framer Motion** — Animaciones fluidas y transiciones
-- 📧 **Gmail SMTP (`nodemailer`) + Vercel Cron** — Recordatorios diarios opcionales de vencimientos por correo
+- 📧 **Brevo API + Vercel Cron** — Recordatorios diarios opcionales de vencimientos por correo
 - 🗓️ **Lucide React** — Íconos limpios y consistentes
 - ☁️ **Supabase (Auth + PostgreSQL RLS)** — Espacios personales/familiares, historial de versiones y sincronización optimista
 - 📄 **Exportación OOXML (`fflate`) y jsPDF** — Generación local de reportes anuales en `.xlsx` y `.pdf`
@@ -125,7 +125,7 @@ La aplicación estará disponible en `http://localhost:5173`
 │   │   ├── sync.js                 # Borradores aislados, auto-merge por clave y ventana de avisos
 │   │   └── xlsx.js                 # Generador OOXML (.xlsx) liviano sobre fflate
 │   └── shell.css                   # Sistema visual Horizon, responsive, toasts y popups
-├── api/                            # Funciones serverless (cron y correo de prueba Gmail SMTP)
+├── api/                            # Funciones serverless (cron y correo de prueba vía Brevo API)
 ├── supabase/migrations/            # Esquema SQL, triggers, endurecimiento y políticas RLS
 ├── api.test.js                     # Pruebas del handler serverless de recordatorios por correo
 ├── planner.test.js                 # Pruebas de reglas, series, informes y exportación

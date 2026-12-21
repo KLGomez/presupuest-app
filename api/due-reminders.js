@@ -1,9 +1,9 @@
 import { timingSafeEqual } from 'node:crypto'
-import nodemailer from 'nodemailer'
 import { createClient } from '@supabase/supabase-js'
 import { buildDueReminderEmail, buildTestReminderEmail, groupNotificationsByUser, safeAppUrl } from './_email.js'
 
 const DEFAULT_SUPABASE_URL = 'https://oqqfxpgazlqicbnitpwh.supabase.co'
+const BREVO_EMAIL_ENDPOINT = 'https://api.brevo.com/v3/smtp/email'
 
 function verifyBearerSecret(authHeader, secret) {
     if (!authHeader || !secret) return false
@@ -14,43 +14,79 @@ function verifyBearerSecret(authHeader, secret) {
 }
 
 function getServerConfig() {
-    const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || ''
-    const gmailUser = process.env.GMAIL_USER || ''
-    const gmailAppPassword = process.env.GMAIL_APP_PASSWORD || ''
-    const cronSecret = process.env.CRON_SECRET || ''
+    const supabaseUrl = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL).trim()
+    const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
+    const brevoApiKey = String(process.env.BREVO_API_KEY || '').trim()
+    const senderEmail = String(process.env.BREVO_SENDER_EMAIL || process.env.GMAIL_USER || '').trim()
+    const senderName = String(process.env.BREVO_SENDER_NAME || 'PresupuestApp').trim() || 'PresupuestApp'
+    const cronSecret = String(process.env.CRON_SECRET || '').trim()
     const appUrl = safeAppUrl(process.env.APP_URL)
-    return { supabaseUrl, serviceRoleKey, gmailUser, gmailAppPassword, cronSecret, appUrl }
+    return { supabaseUrl, serviceRoleKey, brevoApiKey, senderEmail, senderName, cronSecret, appUrl }
 }
 
-function createTransport(gmailUser, gmailAppPassword) {
-    return nodemailer.createTransport({
-        host: 'smtp.gmail.com',
-        port: 465,
-        secure: true,
-        auth: {
-            user: gmailUser,
-            pass: gmailAppPassword,
+export async function sendBrevoEmail({
+    apiKey,
+    senderEmail,
+    senderName = 'PresupuestApp',
+    to,
+    toName,
+    subject,
+    text,
+    html,
+    fetchImpl = fetch,
+}) {
+    const recipient = { email: to }
+    if (toName) recipient.name = String(toName).slice(0, 120)
+    const response = await fetchImpl(BREVO_EMAIL_ENDPOINT, {
+        method: 'POST',
+        headers: {
+            accept: 'application/json',
+            'content-type': 'application/json',
+            'api-key': apiKey,
         },
+        body: JSON.stringify({
+            sender: { name: senderName, email: senderEmail },
+            to: [recipient],
+            subject,
+            htmlContent: html,
+            textContent: text,
+        }),
+        signal: AbortSignal.timeout(15000),
     })
+    if (!response.ok) {
+        let detail = ''
+        try {
+            const raw = await response.text()
+            if (raw) {
+                try {
+                    const parsed = JSON.parse(raw)
+                    detail = [parsed?.code, parsed?.message].filter(Boolean).join(': ')
+                } catch {
+                    detail = raw
+                }
+            }
+        } catch { /* Sin detalle adicional */ }
+        const safeDetail = detail ? ` — ${String(detail).slice(0, 200)}` : ''
+        throw new Error(`Brevo API respondió ${response.status}${safeDetail}`)
+    }
+    return response.json().catch(() => ({}))
 }
 
 export function createHandler({
     createClient: makeClient = createClient,
-    createTransport: makeTransport = createTransport,
+    sendEmail = sendBrevoEmail,
     getConfig = getServerConfig,
 } = {}) {
     return async function handler(req, res) {
         const cfg = getConfig()
 
         if (req.method === 'GET') {
-            if (!cfg.cronSecret || !cfg.serviceRoleKey || !cfg.gmailUser || !cfg.gmailAppPassword) {
+            if (!cfg.cronSecret || !cfg.serviceRoleKey || !cfg.brevoApiKey || !cfg.senderEmail) {
                 return res.status(503).json({ error: 'Faltan variables de entorno de correo o Supabase en el servidor.' })
             }
             if (!verifyBearerSecret(req.headers.authorization, cfg.cronSecret)) {
                 return res.status(401).json({ error: 'No autorizado.' })
             }
-            let transporter
             try {
                 const supabaseAdmin = makeClient(cfg.supabaseUrl, cfg.serviceRoleKey, {
                     auth: { persistSession: false, autoRefreshToken: false },
@@ -63,7 +99,6 @@ export function createHandler({
                     return res.status(200).json({ ok: true, emailsSent: 0, remindersLogged: 0, failures: 0 })
                 }
 
-                transporter = makeTransport(cfg.gmailUser, cfg.gmailAppPassword)
                 let emailsSent = 0
                 let remindersLogged = 0
                 let failures = 0
@@ -75,9 +110,12 @@ export function createHandler({
                             items: group.items,
                             appUrl: cfg.appUrl,
                         })
-                        await transporter.sendMail({
-                            from: `PresupuestApp <${cfg.gmailUser}>`,
+                        await sendEmail({
+                            apiKey: cfg.brevoApiKey,
+                            senderEmail: cfg.senderEmail,
+                            senderName: cfg.senderName,
                             to: group.email,
+                            toName: group.display_name,
                             subject: email.subject,
                             text: email.text,
                             html: email.html,
@@ -119,8 +157,6 @@ export function createHandler({
             } catch (err) {
                 console.error('due-reminders cron error:', err?.message || err)
                 return res.status(500).json({ error: 'No se pudieron enviar los recordatorios.' })
-            } finally {
-                transporter?.close?.()
             }
         }
 
@@ -134,7 +170,7 @@ export function createHandler({
             if (!body || typeof body !== 'object' || body.action !== 'test') {
                 return res.status(400).json({ error: 'Acción no válida.' })
             }
-            if (!cfg.serviceRoleKey || !cfg.gmailUser || !cfg.gmailAppPassword) {
+            if (!cfg.serviceRoleKey || !cfg.brevoApiKey || !cfg.senderEmail) {
                 return res.status(503).json({ error: 'El envío por correo aún no está configurado en el servidor.' })
             }
             const authHeader = String(req.headers.authorization || '')
@@ -142,7 +178,6 @@ export function createHandler({
             if (!token) {
                 return res.status(401).json({ error: 'Iniciá sesión para enviar un correo de prueba.' })
             }
-            let transporter
             try {
                 const supabaseAdmin = makeClient(cfg.supabaseUrl, cfg.serviceRoleKey, {
                     auth: { persistSession: false, autoRefreshToken: false },
@@ -168,10 +203,12 @@ export function createHandler({
 
                 const displayName = user.user_metadata?.full_name || user.user_metadata?.name || user.email.split('@')[0]
                 const email = buildTestReminderEmail({ displayName, appUrl: cfg.appUrl })
-                transporter = makeTransport(cfg.gmailUser, cfg.gmailAppPassword)
-                await transporter.sendMail({
-                    from: `PresupuestApp <${cfg.gmailUser}>`,
+                await sendEmail({
+                    apiKey: cfg.brevoApiKey,
+                    senderEmail: cfg.senderEmail,
+                    senderName: cfg.senderName,
                     to: user.email,
+                    toName: displayName,
                     subject: email.subject,
                     text: email.text,
                     html: email.html,
@@ -179,9 +216,7 @@ export function createHandler({
                 return res.status(200).json({ ok: true, message: 'Correo de prueba enviado a tu casilla.' })
             } catch (err) {
                 console.error('due-reminders test error:', err?.message || err)
-                return res.status(500).json({ error: 'No se pudo enviar el correo de prueba. Revisá la configuración SMTP de Gmail.' })
-            } finally {
-                transporter?.close?.()
+                return res.status(500).json({ error: 'No se pudo enviar el correo de prueba. Revisá la configuración de Brevo en el servidor.' })
             }
         }
 
