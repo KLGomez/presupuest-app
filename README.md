@@ -30,7 +30,7 @@ Esta app te da un lugar centralizado para registrar, clasificar y anticipar todo
 | 📲 **App descargable (PWA)** | Popup y guía con estética Horizon para instalarla en celular o escritorio, disponible también en el menú de cuenta y la portada |
 | 💾 **Persistencia local y nube** | Funciona offline en `localStorage` por mes o sincronizada en Supabase con auto-merge por mes |
 | 📊 **Gráfico de distribución y BI** | Tablero BI offline con score de salud financiera, alertas automáticas, hábitos por medio de pago, compromisos a 6 meses y simulador «¿Qué pasa si…?» |
-| 🤖 **Asistente de IA (Python + LangChain)** | Diagnóstico ejecutivo mensual, carga de gastos por texto natural y escaneo de tickets/facturas por foto con Gemini `2.5 Flash` |
+| 🤖 **Asistente de IA (Python + LangChain)** | Diagnóstico ejecutivo mensual, carga de gastos por texto natural y escaneo de tickets/facturas por foto con Gemini `3.5 Flash Lite` |
 | 📧 **Avisos por correo** | Recordatorios diarios opcionales de vencimientos pendientes (0, 1 o 3 días antes) aunque la app esté cerrada |
 
 ---
@@ -41,7 +41,7 @@ Esta app te da un lugar centralizado para registrar, clasificar y anticipar todo
 - 🎨 **Tailwind CSS v4 + `shell.css`** — Diseño responsive con modo claro/oscuro y tokens propios
 - 🎬 **Framer Motion** — Animaciones fluidas y transiciones
 - 📧 **Brevo API + Vercel Cron** — Recordatorios diarios opcionales de vencimientos por correo
-- 🧠 **Python + LangChain + Pydantic + Gemini (`gemini-2.5-flash`)** — Función serverless en Vercel para diagnóstico BI, parseo de gastos y escaneo de tickets con cuota diaria en Supabase
+- 🧠 **Python + LangChain + Pydantic + Gemini (`gemini-3.5-flash-lite`)** — Función serverless en Vercel para diagnóstico BI, parseo de gastos y escaneo de tickets con cuota diaria en Supabase
 - 🗓️ **Lucide React** — Íconos limpios y consistentes
 - ☁️ **Supabase (Auth + PostgreSQL RLS)** — Espacios personales/familiares, historial de versiones y sincronización optimista
 - 📄 **Exportación OOXML (`fflate`) y jsPDF** — Generación local de reportes anuales en `.xlsx` y `.pdf`
