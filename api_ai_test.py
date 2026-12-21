@@ -24,7 +24,7 @@ TEST_CONFIG = {
     "supabase_url": "https://test.supabase.co",
     "service_role_key": "service-role-test",
     "gemini_api_key": "gemini-key-test",
-    "gemini_model": "gemini-2.5-flash",
+    "gemini_model": "gemini-3.5-flash-lite",
     "daily_limit": 20,
 }
 

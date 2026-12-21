@@ -14,7 +14,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
 DEFAULT_SUPABASE_URL = "https://oqqfxpgazlqicbnitpwh.supabase.co"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 MAX_BODY_BYTES = 3_500_000
 MAX_IMAGE_BASE64_LEN = 2_600_000
 ALLOWED_ACTIONS = {"diagnose", "parse-expense", "scan-receipt"}
@@ -68,7 +68,6 @@ def build_llm(api_key: str, model: str | None = None):
     return ChatGoogleGenerativeAI(
         model=model or DEFAULT_GEMINI_MODEL,
         google_api_key=api_key,
-        temperature=0.2,
         timeout=25,
         max_retries=1,
     )
