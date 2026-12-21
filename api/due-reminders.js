@@ -17,7 +17,7 @@ function getServerConfig() {
     const supabaseUrl = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL).trim()
     const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
     const brevoApiKey = String(process.env.BREVO_API_KEY || '').trim()
-    const senderEmail = String(process.env.BREVO_SENDER_EMAIL || process.env.GMAIL_USER || '').trim()
+    const senderEmail = String(process.env.BREVO_SENDER_EMAIL || '').trim()
     const senderName = String(process.env.BREVO_SENDER_NAME || 'PresupuestApp').trim() || 'PresupuestApp'
     const cronSecret = String(process.env.CRON_SECRET || '').trim()
     const appUrl = safeAppUrl(process.env.APP_URL)

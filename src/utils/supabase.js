@@ -103,23 +103,5 @@ export const api = {
             .select('user_id,email_due_alerts,days_before,timezone')
             .single()
             .throwOnError()).data
-    },
-    async sendTestDueEmail() {
-        const { data } = await supabase.auth.getSession()
-        const token = data?.session?.access_token
-        if (!token) throw new Error('Iniciá sesión para enviar un correo de prueba.')
-        const response = await fetch('/api/due-reminders', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ action: 'test' }),
-        })
-        const payload = await response.json().catch(() => ({}))
-        if (!response.ok) {
-            throw new Error(payload?.error || 'No se pudo enviar el correo de prueba.')
-        }
-        return payload?.message || 'Correo de prueba enviado a tu casilla.'
     }
 }

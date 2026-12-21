@@ -2,8 +2,10 @@ import {useMemo, useState} from 'react'
 import {usePlanner} from '../context/PlannerContext'
 import {useFeedback} from '../context/FeedbackContext'
 import {annualReport, labels, metrics} from '../utils/reports'
+import {buildBiSnapshot} from '../utils/analytics'
 import {formatCurrency as money} from '../utils/formatters'
 import {downloadReport} from '../utils/exportReports'
+import BiDashboard from './bi/BiDashboard'
 
 const series = {income:'bg-blue-600', spending:'bg-orange-400', savings:'bg-emerald-500'}
 const percent = n => n.toLocaleString('es-AR',{style:'percent',maximumFractionDigits:1})
@@ -48,6 +50,8 @@ export default function Reports() {
     const {setSelectedMonth,categories,data,db} = usePlanner()
     const {toast} = useFeedback()
     const report = useMemo(()=>annualReport(db,data.monthKey,categories),[data,categories,db])
+    const biSnapshot = useMemo(()=>buildBiSnapshot(db,data.monthKey,categories),[db,data,categories])
+    const [view,setView] = useState('bi')
     const [compare,setCompare] = useState(report.previous.key)
     const [busy,setBusy] = useState('')
     const {months,year,current,previous,recorded,total,distribution} = report
@@ -61,16 +65,46 @@ export default function Reports() {
         finally {setBusy('')}
     }
     return <div className="space-y-5 font-sans text-sm tabular-nums">
-        <div className="flex flex-wrap justify-between gap-3">
-            <div><h2 className="text-3xl font-hand font-bold">Informe anual · {year}</h2>
-                <p>{recorded.length} de 12 meses con registros · Importes en ARS</p></div>
-            <div className="flex gap-2 items-center">
+        <div className="flex flex-wrap justify-between items-start gap-3">
+            <div><h2 className="text-3xl font-hand font-bold">{view === 'bi' ? `Inteligencia BI · ${data.monthKey}` : `Informe anual · ${year}`}</h2>
+                <p>{view === 'bi' ? 'Análisis local e instantáneo · Importes en ARS' : `${recorded.length} de 12 meses con registros · Importes en ARS`}</p></div>
+            <div className="flex flex-wrap gap-2 items-center">
                 {['xlsx','pdf'].map(type=><button key={type} disabled={!!busy || !recorded.length}
                     onClick={()=>download(type)} className="rounded-xl bg-indigo-600 text-white font-semibold px-4 py-3 disabled:opacity-50">
                     {busy===type ? 'Preparando…' : type==='xlsx' ? 'Exportar Excel' : 'Exportar PDF'}
                 </button>)}
             </div>
         </div>
+        <div className="bi-tabs" role="tablist" aria-label="Vista de informes">
+            <button
+                type="button"
+                role="tab"
+                id="tab-bi"
+                aria-selected={view === 'bi'}
+                aria-controls="panel-bi"
+                className="bi-tab"
+                onClick={() => setView('bi')}
+            >
+                Inteligencia BI
+            </button>
+            <button
+                type="button"
+                role="tab"
+                id="tab-annual"
+                aria-selected={view === 'annual'}
+                aria-controls="panel-annual"
+                className="bi-tab"
+                onClick={() => setView('annual')}
+            >
+                Resumen anual
+            </button>
+        </div>
+        {view === 'bi' ? (
+            <div role="tabpanel" id="panel-bi" aria-labelledby="tab-bi">
+                <BiDashboard snapshot={biSnapshot} onSelectMonth={setSelectedMonth} />
+            </div>
+        ) : (
+        <div role="tabpanel" id="panel-annual" aria-labelledby="tab-annual" className="space-y-5">
         {!!errors.length && <p role="alert">Informe parcial. No se pudieron leer {errors.map(m=>m.key).join(', ')}.</p>}
         {!recorded.length && <p className={card}>Todavía no hay registros disponibles para este año. Cambiá de mes o cargá tu primer movimiento.</p>}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -116,5 +150,7 @@ export default function Reports() {
                 </div>)}
             </section>
         </div>
+        </div>
+        )}
     </div>
 }
