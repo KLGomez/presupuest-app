@@ -175,20 +175,22 @@ export function spaceStore(storage, userId, initial) {
     return db
 }
 
-export function upcoming(db, now = new Date()) {
+export function upcoming(db, now = new Date(), daysAhead = 3) {
+    const parsedDays = Number(daysAhead)
+    const days = Number.isFinite(parsedDays) ? Math.min(31, Math.max(0, Math.trunc(parsedDays))) : 3
     const keys = new Set()
-    for (let i=0;i<=3;i++) {
-        const d = new Date(now.getFullYear(),now.getMonth(),now.getDate()+i)
-        keys.add([d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'))
+    for (let i = 0; i <= days; i++) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i)
+        keys.add([d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'))
     }
     const bills = []
-    for (const month of new Set([...keys].map(date=>date.slice(0,7)))) {
-        const value = JSON.parse(db.getItem('planner-'+month))
+    for (const month of new Set([...keys].map(date => date.slice(0, 7)))) {
+        const value = JSON.parse(db.getItem('planner-' + month))
         for (const m of value?.maturities || []) {
             if (m.status === 'pending' && keys.has(m.date)) bills.push(m)
         }
     }
-    return bills.sort((a,b)=>a.date.localeCompare(b.date))
+    return bills.sort((a, b) => a.date.localeCompare(b.date))
 }
 
 export function clearAccountDrafts(storage, userId) {

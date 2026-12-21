@@ -1,7 +1,9 @@
 import {
+  BellRing,
   CalendarClock,
   CheckCircle2,
   DatabaseBackup,
+  Download,
   FileSpreadsheet,
   KeyRound,
   Lock,
@@ -14,6 +16,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { usePwaInstall } from '../context/PwaInstallContext';
 
 const FEATURES = [
   {
@@ -24,7 +27,12 @@ const FEATURES = [
   {
     icon: CalendarClock,
     title: 'Calendario de vencimientos y cuotas',
-    description: 'Visualizá alertas de próximos pagos y seguí compras financiadas de 2 a 60 cuotas.',
+    description: 'Programá vencimientos recurrentes mensuales, alertas de próximos pagos y seguí compras financiadas de 2 a 60 cuotas.',
+  },
+  {
+    icon: BellRing,
+    title: 'Recordatorios a tu medida',
+    description: 'Configurá avisos para cargar tus gastos en el horario y frecuencia que elijas, y alertas anticipadas de vencimientos por dispositivo o correo.',
   },
   {
     icon: FileSpreadsheet,
@@ -35,6 +43,12 @@ const FEATURES = [
     icon: Users,
     title: 'Espacio personal y familiar',
     description: 'Mantené tu presupuesto individual e invitá personas por enlace o correo de Google a un espacio compartido.',
+  },
+  {
+    icon: Download,
+    title: 'Descargable en tu dispositivo',
+    description: 'Instalá PresupuestApp como aplicación en tu celular o computadora para abrirla en un toque y usarla incluso sin conexión.',
+    isInstall: true,
   },
 ];
 
@@ -72,6 +86,7 @@ const SECURITY_BLOCKS = [
 
 export default function Landing({ authForm, busy, message, authError, hasPendingInvite = false, onDismissError, onTryLocal }) {
   const { isDark, toggleTheme } = useTheme();
+  const { isInstalled, triggerInstall } = usePwaInstall();
   const year = new Date().getFullYear();
 
   return (
@@ -181,6 +196,19 @@ export default function Landing({ authForm, busy, message, authError, hasPending
                   <div>
                     <h3>{item.title}</h3>
                     <p>{item.description}</p>
+                    {item.isInstall && (
+                      isInstalled ? (
+                        <span className="landing-install-status">
+                          <CheckCircle2 size={14} aria-hidden="true" />
+                          <span>Ya instalada en este dispositivo</span>
+                        </span>
+                      ) : (
+                        <button type="button" className="landing-install-link" onClick={triggerInstall}>
+                          <Download size={14} aria-hidden="true" />
+                          <span>Instalar en este dispositivo</span>
+                        </button>
+                      )
+                    )}
                   </div>
                 </article>
               );

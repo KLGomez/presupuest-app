@@ -517,3 +517,110 @@ test('spaceStore auto-fusiona cambios en claves disjuntas y marca conflicto en l
     assert.equal(b.statusCode, 'conflict')
     assert.equal(b.dirty, true)
 })
+
+import {
+    describeDueWindow,
+    formatDueNotificationBody,
+    isScheduledDay,
+    loadReminderPrefs,
+    shouldTriggerDueReminder,
+    shouldTriggerExpenseReminder,
+} from './src/utils/reminders.js'
+import {
+    INSTALL_DISMISS_DAYS,
+    INSTALL_DISMISS_KEY,
+    detectInstallPlatform,
+    dismissInstallPrompt,
+    isInstallPromptDismissed,
+    isStandaloneApp,
+    shouldShowInstallPopup,
+} from './src/utils/pwa.js'
+
+test('upcoming respeta la ventana configurable de días (0, 1, 5 y 7)', () => {
+    const db = {
+        getItem: key => JSON.stringify({
+            maturities: [
+                { date: key.slice(8) + '-01', status: 'pending', service: 'Día 1' },
+                { date: key.slice(8) + '-05', status: 'pending', service: 'Día 5' },
+                { date: key.slice(8) + '-07', status: 'pending', service: 'Día 7' },
+                { date: key.slice(8) + '-09', status: 'pending', service: 'Día 9' },
+            ],
+        }),
+    }
+    const now = new Date(2026, 11, 31)
+    assert.deepEqual(upcoming(db, now, 0).map(m => m.date), [])
+    assert.deepEqual(upcoming(db, now, 1).map(m => m.date), ['2027-01-01'])
+    assert.deepEqual(upcoming(db, now, 5).map(m => m.date), ['2027-01-01', '2027-01-05'])
+    assert.deepEqual(upcoming(db, now, 7).map(m => m.date), ['2027-01-01', '2027-01-05', '2027-01-07'])
+})
+
+test('helpers de recordatorios migran preferencias, validan frecuencias y deduplican por día', () => {
+    const legacy = new Map([['planner_alerts', 'on']])
+    const storage = { getItem: k => legacy.get(k) ?? null, setItem: (k, v) => legacy.set(k, v) }
+    const migrated = loadReminderPrefs(storage, new Date(2026, 11, 21))
+    assert.equal(migrated.dueReminder.enabled, true)
+    assert.equal(migrated.dueReminder.daysBefore, 3)
+
+    const monday = new Date(2026, 11, 21, 20, 5) // lunes
+    const saturday = new Date(2026, 11, 26, 20, 5) // sábado
+    const wednesday = new Date(2026, 11, 23, 20, 5) // miércoles (+2 días)
+    const tuesday = new Date(2026, 11, 22, 20, 5) // martes (+1 día)
+
+    assert.equal(isScheduledDay({ frequency: 'daily' }, saturday), true)
+    assert.equal(isScheduledDay({ frequency: 'weekdays' }, monday), true)
+    assert.equal(isScheduledDay({ frequency: 'weekdays' }, saturday), false)
+    assert.equal(isScheduledDay({ frequency: 'every_2_days', anchorDate: '2026-12-21' }, wednesday), true)
+    assert.equal(isScheduledDay({ frequency: 'every_2_days', anchorDate: '2026-12-21' }, tuesday), false)
+    assert.equal(isScheduledDay({ frequency: 'weekly', days: [1] }, monday), true)
+    assert.equal(isScheduledDay({ frequency: 'weekly', days: [1] }, tuesday), false)
+    assert.equal(isScheduledDay({ frequency: 'custom', days: [1, 3, 6] }, saturday), true)
+    assert.equal(isScheduledDay({ frequency: 'custom', days: [1, 3, 6] }, tuesday), false)
+
+    const prefs = {
+        expenseReminder: { enabled: true, time: '20:00', frequency: 'weekdays', days: [1, 2, 3, 4, 5], anchorDate: '2026-12-21' },
+        dueReminder: { enabled: true, daysBefore: 5, time: '09:00' },
+    }
+    assert.equal(shouldTriggerExpenseReminder(prefs, new Date(2026, 11, 21, 19, 59), ''), false)
+    assert.equal(shouldTriggerExpenseReminder(prefs, monday, ''), true)
+    assert.equal(shouldTriggerExpenseReminder(prefs, monday, '2026-12-21'), false)
+    assert.equal(shouldTriggerExpenseReminder(prefs, saturday, ''), false)
+
+    assert.equal(shouldTriggerDueReminder(prefs, [{ service: 'Luz' }], new Date(2026, 11, 21, 8, 59), ''), false)
+    assert.equal(shouldTriggerDueReminder(prefs, [{ service: 'Luz' }], new Date(2026, 11, 21, 9, 0), ''), true)
+    assert.equal(shouldTriggerDueReminder(prefs, [], new Date(2026, 11, 21, 9, 0), ''), false)
+    assert.equal(shouldTriggerDueReminder(prefs, [{ service: 'Luz' }], new Date(2026, 11, 21, 9, 0), '2026-12-21'), false)
+
+    assert.equal(describeDueWindow(0), 'Solo hoy.')
+    assert.equal(describeDueWindow(1), 'Hoy y mañana.')
+    assert.equal(describeDueWindow(7), 'Hoy y los próximos 7 días.')
+    assert.equal(formatDueNotificationBody([{ service: 'Alquiler' }]), 'Próximo vencimiento: Alquiler.')
+    assert.equal(formatDueNotificationBody([{ service: 'Luz' }, { service: 'Gas' }]), 'Tenés 2 vencimientos pendientes próximos.')
+})
+
+test('helpers de instalación PWA detectan modo standalone, plataforma y cooldown de descarte', () => {
+    assert.equal(isStandaloneApp({ matchMedia: q => ({ matches: q.includes('standalone') }), navigator: {}, document: { referrer: '' } }), true)
+    assert.equal(isStandaloneApp({ matchMedia: () => ({ matches: false }), navigator: { standalone: true }, document: { referrer: '' } }), true)
+    assert.equal(isStandaloneApp({ matchMedia: () => ({ matches: false }), navigator: {}, document: { referrer: 'android-app://com.example' } }), true)
+    assert.equal(isStandaloneApp({ matchMedia: () => ({ matches: false }), navigator: {}, document: { referrer: '' } }), false)
+
+    assert.equal(detectInstallPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)', 5), 'ios')
+    assert.equal(detectInstallPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X)', 5), 'ios')
+    assert.equal(detectInstallPlatform('Mozilla/5.0 (Linux; Android 14)', 5), 'android')
+    assert.equal(detectInstallPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 0), 'desktop')
+
+    const map = new Map()
+    const storage = { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) }
+    const t0 = 1_700_000_000_000
+    assert.equal(isInstallPromptDismissed(storage, t0), false)
+    dismissInstallPrompt(storage, { now: t0 })
+    assert.equal(isInstallPromptDismissed(storage, t0 + 1000), true)
+    assert.equal(isInstallPromptDismissed(storage, t0 + INSTALL_DISMISS_DAYS * 86_400_000 + 1000), false)
+    map.set(INSTALL_DISMISS_KEY, 'forever')
+    assert.equal(isInstallPromptDismissed(storage, t0 + 365 * 86_400_000), true)
+
+    assert.equal(shouldShowInstallPopup({ isInstalled: true, canPrompt: true, platform: 'android', dismissed: false }), false)
+    assert.equal(shouldShowInstallPopup({ isInstalled: false, canPrompt: true, platform: 'desktop', dismissed: false }), true)
+    assert.equal(shouldShowInstallPopup({ isInstalled: false, canPrompt: false, platform: 'ios', dismissed: false }), true)
+    assert.equal(shouldShowInstallPopup({ isInstalled: false, canPrompt: false, platform: 'desktop', dismissed: false }), false)
+    assert.equal(shouldShowInstallPopup({ isInstalled: false, canPrompt: true, platform: 'android', dismissed: true }), false)
+})

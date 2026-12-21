@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Home, LogOut, Plus, UserRound, Users } from 'lucide-react'
+import { Check, ChevronDown, Download, Home, LogOut, Plus, UserRound, Users } from 'lucide-react'
 import { useEffect, useState, useRef } from 'react'
 import Landing from './Landing'
 import AuthLoginForm from './account/AuthLoginForm'
@@ -21,6 +21,7 @@ import {
 import { clearAccountDrafts, spaceStore } from '../utils/sync'
 import { backup } from '../utils/planner'
 import { useFeedback } from '../context/FeedbackContext'
+import { usePwaInstall } from '../context/PwaInstallContext'
 
 const button = 'text-indigo-700 dark:text-indigo-300 underline py-2 px-1 font-semibold'
 const primary = 'bg-indigo-600 text-white rounded-xl px-4 py-2 font-semibold'
@@ -38,6 +39,7 @@ function clearLastSpace(id) {
 
 export default function Account({ children }) {
     const { confirm } = useFeedback()
+    const { isInstalled, triggerInstall } = usePwaInstall()
     const generation = useRef(0)
     const autoOpenedUid = useRef(null)
     const [authReady,setAuthReady] = useState(false)
@@ -276,6 +278,20 @@ export default function Account({ children }) {
                 <p className="text-xs opacity-80 mt-1">Los datos actuales están en este dispositivo.</p>
                 <fieldset disabled={busy} className="space-y-2 py-3 min-w-0">
                     <AuthLoginForm run={run}/>
+                    {!isInstalled && (
+                        <button
+                            type="button"
+                            className="account-install-btn mt-2"
+                            onClick={event => {
+                                const menu = event.currentTarget.closest('details')
+                                if (menu) menu.open = false
+                                triggerInstall()
+                            }}
+                        >
+                            <Download size={15} aria-hidden="true"/>
+                            <span>Instalar aplicación</span>
+                        </button>
+                    )}
                     {guestLocal && <button type="button" className={button + ' block mt-2'} onClick={()=>setGuestLocal(false)}>Volver a la portada</button>}
                 </fieldset>
                 <p role="status" className="account-status-msg">{busy ? 'Procesando…' : message}</p>
@@ -360,6 +376,23 @@ export default function Account({ children }) {
                         </li>)}
                     </ul>
                 </div>}
+                {!isInstalled && (
+                    <div className="account-section">
+                        <p className="account-section-title">Aplicación</p>
+                        <button
+                            type="button"
+                            className="account-install-btn"
+                            onClick={event => {
+                                const menu = event.currentTarget.closest('details')
+                                if (menu) menu.open = false
+                                triggerInstall()
+                            }}
+                        >
+                            <Download size={15} aria-hidden="true"/>
+                            <span>Instalar aplicación</span>
+                        </button>
+                    </div>
+                )}
                 <details className="account-advanced">
                     <summary>
                         <span>Opciones avanzadas</span>

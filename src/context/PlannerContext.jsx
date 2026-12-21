@@ -1,7 +1,7 @@
 import { createContext, useEffect, useState, useContext } from 'react'
 import { CATEGORIES } from '../utils/constants'
 import { getMonthYearKey } from '../utils/formatters'
-import { copyBudgets, editExpense, editMaturity as editMaturityData, validateCards, saveSchedule, newId, readMonth, saveMonth, register, removeExpense, removeSeriesPending, renameCardInDb, validateCategories } from '../utils/planner'
+import { copyBudgets, editExpense, editMaturity as editMaturityData, validateCards, saveMaturitySchedule, saveSchedule, newId, readMonth, saveMonth, register, removeExpense, removeSeriesPending, renameCardInDb, validateCategories } from '../utils/planner'
 import { useFeedback } from './FeedbackContext'
 
 const PlannerContext = createContext()
@@ -42,10 +42,14 @@ export const PlannerProvider = ({ children, db, author = '' }) => {
         setExpenseToPrefill(null)
     }
 
-    function commit(change, series) {
+    function commit(change, series, custom) {
         if (snapshot.blocked) return false
         try {
-            const saved = series ? saveSchedule(db, snapshot, ...series) : saveMonth(db, snapshot, change(snapshot.data))
+            const saved = custom
+                ? custom(db, snapshot)
+                : series
+                    ? saveSchedule(db, snapshot, ...series)
+                    : saveMonth(db, snapshot, change(snapshot.data))
             setSnapshot({...snapshot, ...saved})
             return true
         } catch {
@@ -190,9 +194,19 @@ export const PlannerProvider = ({ children, db, author = '' }) => {
                 : commit(data => register(data, payload))
         },
         deleteExpense: id => commit(data => removeExpense(data, id)),
-        addMaturity: bill => commit(data => ({
-            ...data, maturities:[...data.maturities, {...bill, ...(author ? {addedBy: author} : {}), id:newId(), status:'pending'}]
-        })),
+        addMaturity: (bill, count = 1) => {
+            const payload = { ...bill, ...(author ? { addedBy: author } : {}) }
+            const repeatCount = Number(count)
+            if (Number.isInteger(repeatCount) && repeatCount > 1) {
+                return commit(null, null, (store, snap) => {
+                    const saved = saveMaturitySchedule(store, snap, payload, repeatCount)
+                    return { data: saved.data, raw: saved.raw }
+                })
+            }
+            return commit(data => ({
+                ...data, maturities: [...data.maturities, { ...payload, id: newId(), status: 'pending' }]
+            }))
+        },
         // Only unlinked historical payments may be reopened manually.
         reopenMaturity: id => commit(data => ({
             ...data, maturities:data.maturities.map(m => m.id === id && !m.expenseId ? {...m,status:'pending'} : m)

@@ -297,3 +297,43 @@ export function renameCardInDb(db, snapshot, oldName, newName) {
     writeEntries(db, entries)
     return { cards: nextCards, cardRaw: JSON.stringify(nextCards), current }
 }
+
+export function scheduleMaturities(bill, count) {
+    const service = typeof bill?.service === 'string' ? bill.service.trim() : ''
+    check(Number.isInteger(count) && count >= 2 && count <= 60)
+    check(validDate(bill?.date) && money(bill?.amount) && bill.amount > 0 && string(service) && string(bill?.type))
+    const seriesId = newId()
+    return Array.from({ length: count }, (_, i) => {
+        const month = shiftMonth(bill.date.slice(0, 7), i)
+        const date = [month + bill.date.slice(7), lastDate(month)].sort()[0]
+        return {
+            id: newId(),
+            service,
+            amount: bill.amount,
+            type: bill.type,
+            date,
+            status: 'pending',
+            seriesId,
+            sequence: 'Mes ' + (i + 1) + '/' + count,
+            ...(bill.addedBy ? { addedBy: bill.addedBy } : {}),
+        }
+    })
+}
+
+export function saveMaturitySchedule(db, snapshot, bill, count) {
+    const items = scheduleMaturities(bill, count)
+    const changes = []
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i]
+        const before = i === 0 ? snapshot : readMonth(db, item.date.slice(0, 7))
+        const after = { ...before.data, maturities: [...before.data.maturities, item] }
+        changes.push([before, after])
+    }
+    const entries = changes.map(([before, after]) => {
+        const key = 'planner-' + before.data.monthKey
+        check(db.getItem(key) === before.raw)
+        return [key, validateMonth(before.data.monthKey, after)]
+    })
+    writeEntries(db, entries)
+    return { data: entries[0][1], raw: JSON.stringify(entries[0][1]), count: items.length }
+}
