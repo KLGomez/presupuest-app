@@ -4,10 +4,11 @@ import { usePlanner } from '../context/PlannerContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { EXPENSE_TYPES, PAYMENT_METHODS, paymentMethodLabel } from '../utils/constants';
 import { formatCurrency, formatDate } from '../utils/formatters';
-import { Trash2 } from 'lucide-react';
+import { applyParsedExpense, compressReceiptImage, requestAiAssistant } from '../utils/ai';
+import { Camera, LoaderCircle, Sparkles, Trash2 } from 'lucide-react';
 import { m, AnimatePresence } from 'framer-motion';
 
-const ExpenseTracker = ({ onClose }) => {
+const ExpenseTracker = ({ onClose, userId = null }) => {
     const { categories, cards, editExpense, addExpense, setFilterType, data, deleteExpense, expenseToPrefill, selectedMonth } = usePlanner();
     const { confirm } = useFeedback();
 
@@ -24,7 +25,12 @@ const ExpenseTracker = ({ onClose }) => {
     const [formData, setFormData] = useState(initial);
 
     const formRef = useRef(null);
+    const receiptInputRef = useRef(null);
     const [feedback,setFeedback] = useState('');
+    const [aiText, setAiText] = useState('');
+    const [aiBusy, setAiBusy] = useState('');
+    const [aiNotice, setAiNotice] = useState('');
+    const [aiError, setAiError] = useState('');
     const [editing, setEditing] = useState(null);
     const [mode, setMode] = useState('once');
     const [count, setCount] = useState('2');
@@ -40,7 +46,75 @@ const ExpenseTracker = ({ onClose }) => {
         setEditing(null);
         setMode('once');
         setCount('2');
+        setAiNotice('');
+        setAiError('');
         setFormData(initial);
+    }
+
+    function applyAiResult(rawParsed, sourceLabel) {
+        const applied = applyParsedExpense(rawParsed, {
+            categories,
+            cards,
+            selectedMonth,
+            fallbackDate: defaultDate(selectedMonth),
+        });
+        setFormData(prev => ({
+            ...prev,
+            ...applied.formPatch,
+            amount: applied.formPatch.amount || prev.amount,
+            description: applied.formPatch.description || prev.description,
+        }));
+        setMode(applied.mode);
+        setCount(applied.count);
+        setFeedback('');
+        const extra = applied.note ? ` ${applied.note}` : '';
+        setAiNotice(`${sourceLabel} (confianza ${applied.confidence}). Revisá los campos y tocá Guardar gasto.${extra}`);
+    }
+
+    async function handleAiParse() {
+        const text = aiText.trim();
+        if (!text || !userId) return;
+        setAiBusy('text');
+        setAiError('');
+        setAiNotice('');
+        try {
+            const res = await requestAiAssistant('parse-expense', {
+                text,
+                today: defaultDate(selectedMonth),
+                selectedMonth,
+                categories: categories.map(c => ({ id: c.id, name: c.name })),
+                cards,
+            });
+            applyAiResult(res?.data, 'Completado con IA');
+            setAiText('');
+        } catch (err) {
+            setAiError(err?.message && err.message.length < 180 ? err.message : 'No se pudo interpretar el gasto.');
+        } finally {
+            setAiBusy('');
+        }
+    }
+
+    async function handleReceiptFile(event) {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file || !userId) return;
+        setAiBusy('image');
+        setAiError('');
+        setAiNotice('');
+        try {
+            const compressed = await compressReceiptImage(file);
+            const res = await requestAiAssistant('scan-receipt', {
+                ...compressed,
+                today: defaultDate(selectedMonth),
+                categories: categories.map(c => ({ id: c.id, name: c.name })),
+                cards,
+            });
+            applyAiResult(res?.data, 'Ticket analizado con IA');
+        } catch (err) {
+            setAiError(err?.message && err.message.length < 180 ? err.message : 'No se pudo leer el ticket.');
+        } finally {
+            setAiBusy('');
+        }
     }
 
     const handleSubmit = (e) => {
@@ -111,6 +185,73 @@ const ExpenseTracker = ({ onClose }) => {
                 <h3 className="font-hand font-bold text-lg text-slate-700 dark:text-slate-100 pb-2 border-b border-dashed border-slate-200 dark:border-slate-800">
                     {editing ? 'Editar gasto' : bill ? 'Confirmar pago' : 'Nuevo gasto'} · {new Date(selectedMonth+'-01T00:00:00').toLocaleDateString('es-AR',{month:'long',year:'numeric'})}
                 </h3>
+
+                {!editing && !bill && (
+                    <div className="ai-quick-box">
+                        <div className="ai-quick-head">
+                            <span className="ai-quick-title">
+                                <Sparkles size={14} aria-hidden="true" />
+                                Carga rápida con IA
+                            </span>
+                            {userId && (
+                                <button
+                                    type="button"
+                                    className="ai-scan-btn"
+                                    disabled={Boolean(aiBusy)}
+                                    onClick={() => receiptInputRef.current?.click()}
+                                >
+                                    {aiBusy === 'image' ? (
+                                        <><LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> Leyendo…</>
+                                    ) : (
+                                        <><Camera size={14} aria-hidden="true" /> Escanear ticket</>
+                                    )}
+                                </button>
+                            )}
+                            <input
+                                ref={receiptInputRef}
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                className="hidden"
+                                aria-label="Subir foto de ticket o factura"
+                                onChange={handleReceiptFile}
+                            />
+                        </div>
+                        {userId ? (
+                            <>
+                                <div className="ai-quick-row">
+                                    <input
+                                        type="text"
+                                        aria-label="Describir gasto en lenguaje natural"
+                                        className="planner-input flex-1 min-w-0 text-sm"
+                                        placeholder="Ej: 42.500 Farmacity con débito ayer"
+                                        value={aiText}
+                                        disabled={Boolean(aiBusy)}
+                                        onChange={e => setAiText(e.target.value)}
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleAiParse();
+                                            }
+                                        }}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="ai-complete-btn"
+                                        disabled={Boolean(aiBusy) || !aiText.trim()}
+                                        onClick={handleAiParse}
+                                    >
+                                        {aiBusy === 'text' ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : 'Completar'}
+                                    </button>
+                                </div>
+                                {aiNotice && <p role="status" className="ai-notice">{aiNotice}</p>}
+                                {aiError && <p role="alert" className="ai-error">{aiError}</p>}
+                            </>
+                        ) : (
+                            <p className="ai-offline-hint">Iniciá sesión para completar gastos por texto o escaneo de tickets con IA.</p>
+                        )}
+                    </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-3 sm:gap-4">
                     <div>

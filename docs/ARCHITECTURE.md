@@ -27,8 +27,8 @@ flowchart TD
     LOCAL["Modo Local opcional: window.localStorage (planner-YYYY-MM, planner-categories, planner-cards)"]
     STORE["Modo Nube por cuenta: spaceStore en sync.js (cloud-draft, cuarentena corrupta, auto-merge base, 4MB)"]
     SUPA["Cliente Supabase: supabase.js (Auth PKCE + PostgREST + RPCs familia/notificaciones)"]
-    API["Serverless Vercel: api/due-reminders.js + _email.js (cron Brevo API + rate limit)"]
-    PG["PostgreSQL + RLS: planner_spaces, planner_versions, planner_invites, notification_preferences, maturity_email_logs"]
+    API["Serverless Vercel: api/due-reminders.js (Brevo) + api/ai_assistant.py (Python/LangChain/Gemini)"]
+    PG["PostgreSQL + RLS: planner_spaces, planner_versions, planner_invites, notification_preferences, maturity_email_logs, ai_usage_daily"]
 
     ENTRY --> AUTH
     FB --> UI
@@ -125,6 +125,7 @@ flowchart TD
   - [`src/context/ThemeContext.jsx`](../src/context/ThemeContext.jsx): persiste el tema en `planner_theme` (o detecta `prefers-color-scheme`), aplica `.dark` en `document.documentElement` y actualiza `<meta name="theme-color">`.
   - [`src/context/FeedbackContext.jsx`](../src/context/FeedbackContext.jsx): provee `toast()` no bloqueante y `confirm()` accesible (`role="alertdialog"`, *focus trap*, `Escape`, bloqueo de scroll y restauración de foco), eliminando todos los diálogos nativos `window.alert`/`window.confirm`.
 - [`api/due-reminders.js`](../api/due-reminders.js) y [`api/_email.js`](../api/_email.js): función serverless en Vercel (expone `createHandler` y `sendBrevoEmail` para pruebas) que envía resúmenes diarios de vencimientos pendientes mediante la API HTTP de Brevo (`POST https://api.brevo.com/v3/smtp/email`), aísla fallos por destinatario, sanitiza cabeceras (`sanitizeHeaderText`), usa timeout de 15 s y aplica rate limit atómico (`claim_test_email_slot`, 5 minutos) al correo de prueba autenticado.
+- [`api/ai_assistant.py`](../api/ai_assistant.py) y [`api/_ai_core.py`](../api/_ai_core.py): función serverless Python en Vercel con **LangChain (`langchain-google-genai`) + Pydantic v2** sobre `gemini-2.5-flash` para `diagnose`, `parse-expense` y `scan-receipt` (multimodal). Exige JWT válido de Supabase, aplica cuota diaria atómica (`claim_ai_quota` en PostgreSQL) y sanea salidas estructuradas contra los catálogos reales del usuario.
 - [`src/components/Account.jsx`](../src/components/Account.jsx) (modularizado con [`src/components/account/AuthLoginForm.jsx`](../src/components/account/AuthLoginForm.jsx), [`FamilyPeople.jsx`](../src/components/account/FamilyPeople.jsx) y [`AccountBanners.jsx`](../src/components/account/AccountBanners.jsx)): implementa un patrón *render prop* `(db, key, account, author, userId)` sobre `PlannerProvider` y `Header`/`Reminders` (evitando listeners de auth duplicados):
   - Cambia `key` (mediante `generation.current`) cada vez que cambia el almacén activo, forzando un remontaje limpio de `PlannerProvider`.
   - Recuerda el último espacio abierto por usuario en `planner_last_space:<uid>` para reabrirlo automáticamente tras recargar con sesión activa.

@@ -29,7 +29,8 @@ Esta app te da un lugar centralizado para registrar, clasificar y anticipar todo
 | 🔄 **Conversión de vencimientos** | Convertí un vencimiento directamente en un gasto registrado |
 | 📲 **App descargable (PWA)** | Popup y guía con estética Horizon para instalarla en celular o escritorio, disponible también en el menú de cuenta y la portada |
 | 💾 **Persistencia local y nube** | Funciona offline en `localStorage` por mes o sincronizada en Supabase con auto-merge por mes |
-| 📊 **Gráfico de distribución** | Visualizá la distribución de gastos con un gráfico de dona y reportes anuales exportables a Excel/PDF |
+| 📊 **Gráfico de distribución y BI** | Tablero BI offline con score de salud financiera, alertas automáticas, hábitos por medio de pago, compromisos a 6 meses y simulador «¿Qué pasa si…?» |
+| 🤖 **Asistente de IA (Python + LangChain)** | Diagnóstico ejecutivo mensual, carga de gastos por texto natural y escaneo de tickets/facturas por foto con Gemini `2.5 Flash` |
 | 📧 **Avisos por correo** | Recordatorios diarios opcionales de vencimientos pendientes (0, 1 o 3 días antes) aunque la app esté cerrada |
 
 ---
@@ -40,6 +41,7 @@ Esta app te da un lugar centralizado para registrar, clasificar y anticipar todo
 - 🎨 **Tailwind CSS v4 + `shell.css`** — Diseño responsive con modo claro/oscuro y tokens propios
 - 🎬 **Framer Motion** — Animaciones fluidas y transiciones
 - 📧 **Brevo API + Vercel Cron** — Recordatorios diarios opcionales de vencimientos por correo
+- 🧠 **Python + LangChain + Pydantic + Gemini (`gemini-2.5-flash`)** — Función serverless en Vercel para diagnóstico BI, parseo de gastos y escaneo de tickets con cuota diaria en Supabase
 - 🗓️ **Lucide React** — Íconos limpios y consistentes
 - ☁️ **Supabase (Auth + PostgreSQL RLS)** — Espacios personales/familiares, historial de versiones y sincronización optimista
 - 📄 **Exportación OOXML (`fflate`) y jsPDF** — Generación local de reportes anuales en `.xlsx` y `.pdf`
@@ -125,7 +127,10 @@ La aplicación estará disponible en `http://localhost:5173`
 │   │   ├── sync.js                 # Borradores aislados, auto-merge por clave y ventana de avisos
 │   │   └── xlsx.js                 # Generador OOXML (.xlsx) liviano sobre fflate
 │   └── shell.css                   # Sistema visual Horizon, responsive, toasts y popups
-├── api/                            # Funciones serverless (cron y correo de prueba vía Brevo API)
+├── api/                            # Funciones serverless (cron Brevo API y asistente IA Python/LangChain)
+├── requirements.txt                # Dependencias mínimas de Python para LangChain + Pydantic + Gemini
+├── api_ai_test.py                  # Pruebas pytest de la capa IA (mocks de LangChain y Supabase)
+├── analytics.test.js               # Pruebas del motor BI, simulador y helpers de IA
 ├── supabase/migrations/            # Esquema SQL, triggers, endurecimiento y políticas RLS
 ├── api.test.js                     # Pruebas del handler serverless de recordatorios por correo
 ├── planner.test.js                 # Pruebas de reglas, series, informes y exportación

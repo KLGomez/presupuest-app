@@ -15,6 +15,7 @@ import {
 import { formatMonthShort } from '../../utils/analytics'
 import { formatCurrency as money } from '../../utils/formatters'
 import WhatIfSimulator from './WhatIfSimulator'
+import AiDiagnosisCard from './AiDiagnosisCard'
 
 const formatPct = value => (
     value === null || !Number.isFinite(value)
@@ -33,7 +34,7 @@ const INSIGHT_META = {
     positive: { icon: CheckCircle2, className: 'bi-insight-positive' },
 }
 
-export default function BiDashboard({ snapshot, onSelectMonth }) {
+export default function BiDashboard({ snapshot, categories = [], userId = null, onSelectMonth }) {
     const { current, pace, health, futureCommitments, habits, insights } = snapshot
     const hasAnyData = current.hasData || futureCommitments.totalNext6Months > 0
 
@@ -372,6 +373,9 @@ export default function BiDashboard({ snapshot, onSelectMonth }) {
                     </section>
                 )}
             </div>
+
+            {/* Diagnóstico ejecutivo con IA */}
+            <AiDiagnosisCard snapshot={snapshot} categories={categories} userId={userId} />
 
             {/* Simulador */}
             <WhatIfSimulator snapshot={snapshot} />

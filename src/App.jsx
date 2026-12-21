@@ -85,7 +85,7 @@ const PlannerLayout = ({ account, userId }) => {
           {blocked
             ? <p role="alert">No se pudieron leer los datos. Se bloqueó la edición para proteger el original. Revisá el almacenamiento o restaurá una copia.</p>
             : activeTab === 'reports'
-              ? <Suspense fallback={<p className="panel">Cargando informes…</p>}><Reports key={selectedMonth} /></Suspense>
+              ? <Suspense fallback={<p className="panel">Cargando informes…</p>}><Reports key={selectedMonth} userId={userId} /></Suspense>
               : <Dashboard onOpenNewExpense={() => setShowExpensePanel(true)} key={selectedMonth} activeSection={activeTab} />}
         </main>
 
@@ -138,7 +138,7 @@ const PlannerLayout = ({ account, userId }) => {
                       <X size={20} />
                     </button>
                   </div>
-                  {blocked ? <p>Edición bloqueada</p> : <ExpenseTracker key={expenseToPrefill?.id || selectedMonth} onClose={closePanel} />}
+                  {blocked ? <p>Edición bloqueada</p> : <ExpenseTracker key={expenseToPrefill?.id || selectedMonth} userId={userId} onClose={closePanel} />}
                 </div>
               </m.div>
             </>
