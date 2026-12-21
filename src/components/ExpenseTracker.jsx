@@ -1,16 +1,19 @@
-import { defaultDate, lastDate, sumAmounts } from '../utils/planner';
+import { defaultDate, lastDate, newId, savingsPortion, sumAmounts } from '../utils/planner';
 import { useMemo, useState, useRef } from 'react';
 import { usePlanner } from '../context/PlannerContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { EXPENSE_TYPES, PAYMENT_METHODS, paymentMethodLabel } from '../utils/constants';
 import { formatCurrency, formatDate } from '../utils/formatters';
-import { applyParsedExpense, compressReceiptImage, requestAiAssistant } from '../utils/ai';
-import { Camera, LoaderCircle, Sparkles, Trash2 } from 'lucide-react';
+import { applyParsedExpense, requestAiAssistant } from '../utils/ai';
+import { CheckCircle2, LoaderCircle, Plus, Sparkles, Split, Trash2, X } from 'lucide-react';
 import { m, AnimatePresence } from 'framer-motion';
+
+const toCents = value => Math.round((Number(value) || 0) * 100);
+const makeSplitRow = (method = 'cash', amount = '', card = '') => ({ id: newId(), method, card, amount });
 
 const ExpenseTracker = ({ onClose, userId = null }) => {
     const { categories, cards, editExpense, addExpense, setFilterType, data, deleteExpense, expenseToPrefill, selectedMonth } = usePlanner();
-    const { confirm } = useFeedback();
+    const { confirm, toast } = useFeedback();
 
     const bill = expenseToPrefill;
     const initial = {
@@ -18,14 +21,19 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
         description: bill?.service ?? '',
         paymentMethod: bill?.paymentMethod || (bill?.card ? 'credit' : ''),
         card: bill?.card || '', goalId: '',
+        fromSavings: false,
         categoryId: bill?.categoryId || (bill && categories.some(c => c.id === 'other') ? 'other' : categories[0].id),
         type: bill?.type || EXPENSE_TYPES[0].id,
         date: bill?.date || defaultDate(selectedMonth),
     };
     const [formData, setFormData] = useState(initial);
+    const [useSplit, setUseSplit] = useState(false);
+    const [payments, setPayments] = useState(() => [
+        makeSplitRow('cash', ''),
+        makeSplitRow('transfer', ''),
+    ]);
 
     const formRef = useRef(null);
-    const receiptInputRef = useRef(null);
     const [feedback,setFeedback] = useState('');
     const [aiText, setAiText] = useState('');
     const [aiBusy, setAiBusy] = useState('');
@@ -46,10 +54,71 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
         setEditing(null);
         setMode('once');
         setCount('2');
+        setUseSplit(false);
+        setPayments([makeSplitRow('cash', ''), makeSplitRow('transfer', '')]);
         setAiNotice('');
         setAiError('');
         setFormData(initial);
     }
+
+    const totalCents = toCents(formData.amount);
+    const splitSumCents = useSplit ? payments.reduce((sum, p) => sum + toCents(p.amount), 0) : 0;
+    const splitDiffCents = totalCents - splitSumCents;
+    const splitHasSavings = useSplit && payments.some(p => p.method === 'savings');
+    const splitValid = !useSplit || (
+        payments.length >= 2
+        && totalCents > 0
+        && splitDiffCents === 0
+        && payments.every(p => p.method && Number(p.amount) > 0)
+    );
+    const showGoalPicker = mode === 'once' && data.goals.length > 0 && (
+        formData.type === 'savings'
+        || (!useSplit && (formData.fromSavings || formData.paymentMethod === 'savings'))
+        || splitHasSavings
+    );
+
+    const toggleSplitMode = () => {
+        if (!useSplit) {
+            const existingMethod = formData.paymentMethod || (formData.card ? 'credit' : (formData.fromSavings ? 'savings' : 'cash'));
+            const firstAmount = formData.amount ? String(formData.amount) : '';
+            setMode('once');
+            setUseSplit(true);
+            setFormData(prev => ({ ...prev, fromSavings: false }));
+            setPayments([
+                makeSplitRow(existingMethod, firstAmount, existingMethod === 'credit' ? (formData.card || '') : ''),
+                makeSplitRow(existingMethod === 'transfer' ? 'cash' : 'transfer', ''),
+            ]);
+        } else {
+            const first = payments[0];
+            setUseSplit(false);
+            setFormData(prev => ({
+                ...prev,
+                paymentMethod: first?.method || '',
+                card: first?.method === 'credit' ? (first?.card || '') : '',
+                fromSavings: first?.method === 'savings',
+            }));
+        }
+    };
+
+    const updateSplitRow = (id, patch) => {
+        setPayments(list => list.map(row => {
+            if (row.id !== id) return row;
+            const next = { ...row, ...patch };
+            if (next.method !== 'credit') next.card = '';
+            else if (patch.method === 'credit' && !next.card && cards.length === 1) next.card = cards[0];
+            return next;
+        }));
+    };
+
+    const fillRemainingInRow = (id) => {
+        const othersCents = payments
+            .filter(p => p.id !== id)
+            .reduce((sum, p) => sum + toCents(p.amount), 0);
+        const remainingCents = totalCents - othersCents;
+        if (remainingCents > 0) {
+            updateSplitRow(id, { amount: String(remainingCents / 100) });
+        }
+    };
 
     function applyAiResult(rawParsed, sourceLabel) {
         const applied = applyParsedExpense(rawParsed, {
@@ -63,7 +132,9 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
             ...applied.formPatch,
             amount: applied.formPatch.amount || prev.amount,
             description: applied.formPatch.description || prev.description,
+            fromSavings: Boolean(applied.formPatch.fromSavings),
         }));
+        if (applied.formPatch.fromSavings) setUseSplit(false);
         setMode(applied.mode);
         setCount(applied.count);
         setFeedback('');
@@ -94,43 +165,40 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
         }
     }
 
-    async function handleReceiptFile(event) {
-        const file = event.target.files?.[0];
-        event.target.value = '';
-        if (!file || !userId) return;
-        setAiBusy('image');
-        setAiError('');
-        setAiNotice('');
-        try {
-            const compressed = await compressReceiptImage(file);
-            const res = await requestAiAssistant('scan-receipt', {
-                ...compressed,
-                today: defaultDate(selectedMonth),
-                categories: categories.map(c => ({ id: c.id, name: c.name })),
-                cards,
-            });
-            applyAiResult(res?.data, 'Ticket analizado con IA');
-        } catch (err) {
-            setAiError(err?.message && err.message.length < 180 ? err.message : 'No se pudo leer el ticket.');
-        } finally {
-            setAiBusy('');
-        }
-    }
-
     const handleSubmit = (e) => {
         e.preventDefault();
-        const paymentMethod = formData.paymentMethod || '';
+        if (useSplit && !splitValid) return;
+        const normalizedPayments = useSplit
+            ? payments.map(p => ({
+                method: p.method,
+                amount: Math.round(Number(p.amount) * 100) / 100,
+                ...(p.method === 'credit' && p.card ? { card: p.card } : {}),
+            }))
+            : null;
+        const paymentMethod = useSplit ? '' : (formData.paymentMethod || '');
+        const fromSavings = useSplit ? false : (formData.type !== 'savings' && (Boolean(formData.fromSavings) || paymentMethod === 'savings'));
+        const canLinkGoal = formData.type === 'savings' || fromSavings || splitHasSavings;
         const fields = {
             ...formData,
             paymentMethod,
-            card: paymentMethod === 'credit' ? (formData.card || '') : '',
+            card: !useSplit && paymentMethod === 'credit' ? (formData.card || '') : '',
+            fromSavings,
             amount: Number(formData.amount),
             description: formData.description.trim(),
-            goalId: formData.type === 'savings' ? formData.goalId : '',
+            goalId: canLinkGoal ? formData.goalId : '',
+            ...(normalizedPayments ? { payments: normalizedPayments } : {}),
             ...(bill ? { maturityId: bill.id, sequence: bill.sequence, seriesId: bill.seriesId } : {}),
         };
         if (editing ? !editExpense(editing, fields) : !addExpense(fields, mode, Number(count))) return;
-        setFeedback(editing ? 'Cambios guardados' : 'Gasto registrado');
+        const msg = editing
+            ? 'Cambios guardados.'
+            : bill
+                ? `Pago registrado · ${fields.description}`
+                : mode !== 'once'
+                    ? `Gasto programado (${count} meses)`
+                    : `Gasto registrado · ${formatCurrency(fields.amount)}`;
+        setFeedback(msg);
+        toast(msg, { tone: 'success', duration: 3500 });
         if (data.filterType !== 'all' && data.filterType !== fields.type) setFilterType('all');
         if (bill) onClose();
         else reset();
@@ -139,7 +207,13 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
     const getCategory = (id) => categories.find(c => c.id === id) || { name: 'Sin categoría', color: '#94a3b8' };
 
     const availableCards = useMemo(
-        () => [...new Set([...cards, ...data.expenses.map(e => e.card).filter(Boolean)])],
+        () => [...new Set([
+            ...cards,
+            ...data.expenses.flatMap(e => [
+                e.card,
+                ...(Array.isArray(e.payments) ? e.payments.map(p => p.card) : []),
+            ]).filter(Boolean),
+        ])],
         [cards, data.expenses]
     );
     const availableAuthors = useMemo(
@@ -154,13 +228,20 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
     const filteredExpenses = data.expenses.filter(e => {
         if (data.filterType !== 'all' && e.type !== data.filterType) return false;
         if (categoryFilter !== 'all' && e.categoryId !== categoryFilter) return false;
-        if (cardFilter !== 'all' && (e.card || '') !== cardFilter) return false;
+        if (cardFilter !== 'all') {
+            const hasCard = e.card === cardFilter
+                || (Array.isArray(e.payments) && e.payments.some(p => p.card === cardFilter));
+            if (!hasCard) return false;
+        }
         if (authorFilter !== 'all' && (e.addedBy || '') !== authorFilter) return false;
         if (query) {
+            const splitCards = Array.isArray(e.payments) ? e.payments.map(p => p.card).filter(Boolean) : [];
             const haystack = normalizeText([
                 e.description,
                 e.card,
+                ...splitCards,
                 paymentMethodLabel(e),
+                savingsPortion(e) > 0 ? 'ahorros' : '',
                 e.sequence,
                 getCategory(e.categoryId).name,
                 e.addedBy,
@@ -193,29 +274,6 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
                                 <Sparkles size={14} aria-hidden="true" />
                                 Carga rápida con IA
                             </span>
-                            {userId && (
-                                <button
-                                    type="button"
-                                    className="ai-scan-btn"
-                                    disabled={Boolean(aiBusy)}
-                                    onClick={() => receiptInputRef.current?.click()}
-                                >
-                                    {aiBusy === 'image' ? (
-                                        <><LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> Leyendo…</>
-                                    ) : (
-                                        <><Camera size={14} aria-hidden="true" /> Escanear ticket</>
-                                    )}
-                                </button>
-                            )}
-                            <input
-                                ref={receiptInputRef}
-                                type="file"
-                                accept="image/*"
-                                capture="environment"
-                                className="hidden"
-                                aria-label="Subir foto de ticket o factura"
-                                onChange={handleReceiptFile}
-                            />
                         </div>
                         {userId ? (
                             <>
@@ -248,7 +306,7 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
                                 {aiError && <p role="alert" className="ai-error">{aiError}</p>}
                             </>
                         ) : (
-                            <p className="ai-offline-hint">Iniciá sesión para completar gastos por texto o escaneo de tickets con IA.</p>
+                            <p className="ai-offline-hint">Iniciá sesión para completar gastos escribiendo en lenguaje natural con IA.</p>
                         )}
                     </div>
                 )}
@@ -314,7 +372,16 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
                         <select
                             aria-label="Tipo"
                             value={formData.type}
-                            onChange={e => setFormData({ ...formData, type: e.target.value })}
+                            onChange={e => {
+                                const nextType = e.target.value;
+                                setFormData(prev => ({
+                                    ...prev,
+                                    type: nextType,
+                                    fromSavings: nextType === 'savings' ? false : prev.fromSavings,
+                                    goalId: nextType === 'savings' || prev.fromSavings ? prev.goalId : '',
+                                }));
+                                if (nextType === 'savings' && useSplit) setUseSplit(false);
+                            }}
                             className="w-full border-2 border-slate-200 dark:border-slate-700 rounded-xl p-2.5 min-h-[44px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-100 focus:border-indigo-500 outline-none font-sans font-semibold text-sm"
                         >
                             {EXPENSE_TYPES.map(type => (
@@ -325,53 +392,177 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
                 </div>
 
                 <div className="space-y-3 font-sans text-sm">
-                    <label className="block">Medio de pago
-                        <select className="planner-input w-full" value={formData.paymentMethod || ''} onChange={e => {
-                            const nextMethod = e.target.value;
-                            if (nextMethod !== 'credit') {
-                                setFormData({...formData, paymentMethod: nextMethod, card: ''});
-                                if (mode === 'installments') setMode('once');
-                            } else {
-                                const autoCard = !formData.card && cards.length === 1 ? cards[0] : formData.card;
-                                setFormData({...formData, paymentMethod: 'credit', card: autoCard || ''});
-                            }
-                        }}>
-                            <option value="">Sin especificar</option>
-                            {PAYMENT_METHODS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-                        </select>
-                    </label>
-                    {formData.paymentMethod === 'credit' && (
-                        (cards.length > 0 || formData.card) ? (
-                            <label className="block">Tarjeta de crédito
-                                <select className="planner-input w-full" value={formData.card || ''} onChange={e => {
-                                    setFormData({...formData, card: e.target.value});
-                                    if (!e.target.value && mode === 'installments') setMode('once');
+                    {!useSplit ? (
+                        <>
+                            <label className="block">Medio de pago
+                                <select className="planner-input w-full" aria-label="Medio de pago" value={formData.paymentMethod || ''} onChange={e => {
+                                    const nextMethod = e.target.value;
+                                    if (nextMethod !== 'credit') {
+                                        setFormData({
+                                            ...formData,
+                                            paymentMethod: nextMethod,
+                                            card: '',
+                                            fromSavings: nextMethod === 'savings' ? true : formData.fromSavings,
+                                        });
+                                        if (mode === 'installments') setMode('once');
+                                    } else {
+                                        const autoCard = !formData.card && cards.length === 1 ? cards[0] : formData.card;
+                                        setFormData({ ...formData, paymentMethod: 'credit', card: autoCard || '' });
+                                    }
                                 }}>
-                                    <option value="">Sin tarjeta específica</option>
-                                    {[...new Set([...cards, formData.card].filter(Boolean))].map(card => <option key={card}>{card}</option>)}
+                                    <option value="">Sin especificar</option>
+                                    {PAYMENT_METHODS.map(method => <option key={method.id} value={method.id}>{method.label}</option>)}
                                 </select>
                             </label>
-                        ) : (
-                            <p className="text-xs opacity-80">Agregá el alias de tu tarjeta en Planificación para llevar su resumen y dividir en cuotas.</p>
-                        )
+                            {formData.paymentMethod === 'credit' && (
+                                (cards.length > 0 || formData.card) ? (
+                                    <label className="block">Tarjeta de crédito
+                                        <select className="planner-input w-full" aria-label="Tarjeta de crédito" value={formData.card || ''} onChange={e => {
+                                            setFormData({ ...formData, card: e.target.value });
+                                            if (!e.target.value && mode === 'installments') setMode('once');
+                                        }}>
+                                            <option value="">Sin tarjeta específica</option>
+                                            {[...new Set([...cards, formData.card].filter(Boolean))].map(card => <option key={card}>{card}</option>)}
+                                        </select>
+                                    </label>
+                                ) : (
+                                    <p className="text-xs opacity-80">Agregá el alias de tu tarjeta en Planificación para llevar su resumen y dividir en cuotas.</p>
+                                )
+                            )}
+                            {formData.type !== 'savings' && (
+                                <label className="savings-toggle-row">
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(formData.fromSavings || formData.paymentMethod === 'savings')}
+                                        onChange={e => {
+                                            const checked = e.target.checked;
+                                            setFormData(prev => ({
+                                                ...prev,
+                                                fromSavings: checked,
+                                                paymentMethod: checked ? (prev.paymentMethod || 'savings') : (prev.paymentMethod === 'savings' ? '' : prev.paymentMethod),
+                                                goalId: checked ? prev.goalId : '',
+                                            }));
+                                            if (checked && mode !== 'once') setMode('once');
+                                        }}
+                                    />
+                                    <span>Descontar de ahorros <small>(no resta del disponible del mes)</small></span>
+                                </label>
+                            )}
+                        </>
+                    ) : (
+                        <div className="split-pay-box" role="group" aria-label="Medios de pago divididos">
+                            <div className="split-pay-head">
+                                <span className="split-pay-title">
+                                    <Split size={14} aria-hidden="true" />
+                                    Pagos divididos
+                                </span>
+                                <button
+                                    type="button"
+                                    className="split-pay-link"
+                                    onClick={() => setPayments(list => [...list, makeSplitRow('other', '')])}
+                                >
+                                    <Plus size={14} aria-hidden="true" /> Agregar medio
+                                </button>
+                            </div>
+                            {payments.map((row, idx) => (
+                                <div key={row.id} className="split-pay-row">
+                                    <div className="split-pay-fields">
+                                        <select
+                                            className="planner-input text-sm"
+                                            aria-label={`Medio de pago ${idx + 1}`}
+                                            value={row.method}
+                                            onChange={e => updateSplitRow(row.id, { method: e.target.value })}
+                                        >
+                                            {PAYMENT_METHODS.map(method => (
+                                                <option key={method.id} value={method.id}>{method.label}</option>
+                                            ))}
+                                        </select>
+                                        <input
+                                            type="number"
+                                            inputMode="decimal"
+                                            min="0.01"
+                                            step="0.01"
+                                            required
+                                            className="planner-input text-sm"
+                                            aria-label={`Monto del medio ${idx + 1}`}
+                                            placeholder="Monto"
+                                            value={row.amount}
+                                            onChange={e => updateSplitRow(row.id, { amount: e.target.value })}
+                                        />
+                                        {payments.length > 2 && (
+                                            <button
+                                                type="button"
+                                                className="split-pay-remove"
+                                                aria-label={`Quitar medio ${idx + 1}`}
+                                                onClick={() => setPayments(list => list.filter(p => p.id !== row.id))}
+                                            >
+                                                <X size={15} aria-hidden="true" />
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="split-pay-sub">
+                                        {row.method === 'credit' && cards.length > 0 && (
+                                            <select
+                                                className="planner-input text-xs"
+                                                aria-label={`Tarjeta del medio ${idx + 1}`}
+                                                value={row.card || ''}
+                                                onChange={e => updateSplitRow(row.id, { card: e.target.value })}
+                                            >
+                                                <option value="">Sin tarjeta específica</option>
+                                                {cards.map(card => <option key={card} value={card}>{card}</option>)}
+                                            </select>
+                                        )}
+                                        {splitDiffCents > 0 && (
+                                            <button
+                                                type="button"
+                                                className="split-pay-fill"
+                                                onClick={() => fillRemainingInRow(row.id)}
+                                            >
+                                                Usar resto ({formatCurrency(splitDiffCents / 100)})
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                            <p role="status" className={`split-pay-status ${totalCents > 0 && splitDiffCents === 0 ? 'ok' : 'warn'}`}>
+                                {totalCents <= 0
+                                    ? 'Ingresá primero el monto total del gasto.'
+                                    : splitDiffCents === 0
+                                        ? `Total asignado correctamente (${formatCurrency(splitSumCents / 100)})`
+                                        : splitDiffCents > 0
+                                            ? `Restan ${formatCurrency(splitDiffCents / 100)} por asignar`
+                                            : `Excede el total en ${formatCurrency(Math.abs(splitDiffCents) / 100)}`}
+                            </p>
+                        </div>
                     )}
-                    {formData.type === 'savings' && mode === 'once' && <label className="block">Meta del mes
-                        <select className="planner-input w-full" value={formData.goalId || ''} onChange={e => setFormData({...formData, goalId:e.target.value})}>
-                            <option value="">Sin meta</option>
-                            {data.goals.map(goal => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
-                        </select>
-                    </label>}
-                    {!editing && !bill && <label className="block">Frecuencia
+
+                    {formData.type !== 'savings' && mode === 'once' && (
+                        <button type="button" className="split-pay-toggle" onClick={toggleSplitMode}>
+                            <Split size={14} aria-hidden="true" />
+                            {useSplit ? 'Usar un solo medio de pago' : 'Dividir en más de un medio de pago'}
+                        </button>
+                    )}
+
+                    {showGoalPicker && (
+                        <label className="block">
+                            {formData.type === 'savings' ? 'Meta del mes' : 'Meta de ahorro a descontar (opcional)'}
+                            <select className="planner-input w-full" aria-label="Meta de ahorro" value={formData.goalId || ''} onChange={e => setFormData({ ...formData, goalId: e.target.value })}>
+                                <option value="">Sin meta</option>
+                                {data.goals.map(goal => <option key={goal.id} value={goal.id}>{goal.name}</option>)}
+                            </select>
+                        </label>
+                    )}
+                    {!editing && !bill && !useSplit && <label className="block">Frecuencia
                         <select className="planner-input w-full" value={mode} onChange={e => {
                             setMode(e.target.value);
-                            if (e.target.value !== 'once') setFormData({...formData,goalId:''});
+                            if (e.target.value !== 'once') setFormData({ ...formData, goalId: '', fromSavings: false });
                         }}>
                             <option value="once">Una vez</option>
                             <option value="monthly">Repetir cada mes</option>
                             <option value="installments" disabled={!formData.card}>Dividir en cuotas con tarjeta</option>
                         </select>
                     </label>}
-                    {mode !== 'once' && <>
+                    {mode !== 'once' && !useSplit && <>
                         <label className="block">Cantidad de meses, incluido el actual
                             <input className="planner-input w-full" type="number" required min="2" max="60" value={count} onChange={e => setCount(e.target.value)} />
                         </label>
@@ -379,13 +570,18 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
                     </>}
                     {editing && <button type="button" className="underline" onClick={reset}>Cancelar edición</button>}
                 </div>
-                <button disabled={mode === 'installments' && !formData.card}
+                <button disabled={(mode === 'installments' && !formData.card) || !splitValid}
                     type="submit"
-                    className="w-full min-h-[48px] px-6 py-3.5 bg-indigo-600 dark:bg-indigo-500 text-white font-bold font-sans text-base rounded-xl shadow-md hover:bg-indigo-700 dark:hover:bg-indigo-600 active:scale-[0.99] transition-all"
+                    className="w-full min-h-[48px] px-6 py-3.5 bg-indigo-600 dark:bg-indigo-500 text-white font-bold font-sans text-base rounded-xl shadow-md hover:bg-indigo-700 dark:hover:bg-indigo-600 active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     {editing ? 'Guardar cambios' : bill ? 'Confirmar y registrar pago' : 'Guardar gasto'}
                 </button>
-                {feedback && <p role="status" className="text-center text-sm font-bold text-emerald-700 dark:text-emerald-300">{feedback}</p>}
+                {feedback && (
+                    <p role="status" className="expense-saved-banner">
+                        <CheckCircle2 size={15} aria-hidden="true" />
+                        <span>{feedback}</span>
+                    </p>
+                )}
             </form>
 
             {/* Expense List */}
@@ -492,6 +688,11 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
                                             <p className="text-xs text-slate-500 dark:text-slate-400 font-sans font-bold uppercase tracking-wide">
                                                 {cat.name} • {expType?.label} • {formatDate(expense.date)}{methodLabel ? ` • ${methodLabel}` : ''}{expense.addedBy ? ` • ${expense.addedBy}` : ''}
                                             </p>
+                                            {savingsPortion(expense) > 0 && (
+                                                <span className="expense-savings-badge">
+                                                    {savingsPortion(expense) >= expense.amount ? 'De ahorros' : `Parte de ahorros (${formatCurrency(savingsPortion(expense))})`}
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="flex items-center flex-wrap justify-end gap-2 max-w-[55%] ml-2">
@@ -502,7 +703,18 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
                                             setFeedback('');
                                             setEditing(expense.id);
                                             setMode('once');
-                                            setFormData({...initial, ...expense, paymentMethod: expense.paymentMethod || (expense.card ? 'credit' : '')});
+                                            const hasSplit = Array.isArray(expense.payments) && expense.payments.length >= 2;
+                                            setUseSplit(hasSplit);
+                                            setPayments(hasSplit
+                                                ? expense.payments.map(p => makeSplitRow(p.method, String(p.amount), p.card || ''))
+                                                : [makeSplitRow('cash', ''), makeSplitRow('transfer', '')]
+                                            );
+                                            setFormData({
+                                                ...initial,
+                                                ...expense,
+                                                fromSavings: Boolean(expense.fromSavings),
+                                                paymentMethod: expense.paymentMethod || (expense.card ? 'credit' : ''),
+                                            });
                                             formRef.current.scrollIntoView({block:'start'});
                                         }}>Editar</button>}
                                         <button

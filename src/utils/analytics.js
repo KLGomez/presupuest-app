@@ -1,5 +1,5 @@
-import { balances, lastDate, readMonth, shiftMonth, totals } from './planner.js'
-import { paymentMethodLabel } from './constants.js'
+import { balances, lastDate, readMonth, savingsPortion, shiftMonth, totals } from './planner.js'
+import { expensePaymentParts, PAYMENT_METHODS } from './constants.js'
 import { getMonthYearKey } from './formatters.js'
 import { summarize } from './reports.js'
 
@@ -280,11 +280,16 @@ function buildHabits(data, spendingTotal) {
 
     for (const expense of nonSavings) {
         const amountCents = toCents(expense.amount)
-        const method = paymentMethodLabel(expense) || 'Sin especificar'
-        const pEntry = paymentMap.get(method) || { label: method, cents: 0, count: 0 }
-        pEntry.cents += amountCents
-        pEntry.count += 1
-        paymentMap.set(method, pEntry)
+        const partsList = expensePaymentParts(expense)
+        for (const part of partsList) {
+            const label = part.card
+                || (part.method ? (PAYMENT_METHODS.find(m => m.id === part.method)?.label || part.method) : '')
+                || 'Sin especificar'
+            const pEntry = paymentMap.get(label) || { label, cents: 0, count: 0 }
+            pEntry.cents += toCents(part.amount)
+            pEntry.count += 1
+            paymentMap.set(label, pEntry)
+        }
 
         const parts = parseIsoParts(expense.date)
         if (parts) {
@@ -576,7 +581,7 @@ export function buildBiSnapshot(db, selectedMonth, categories = [], now = new Da
 
     const variableCents = currentEntry.data
         ? currentEntry.data.expenses
-            .filter(e => !e.sequence && !e.maturityId && e.type !== 'savings')
+            .filter(e => !e.sequence && !e.maturityId && e.type !== 'savings' && savingsPortion(e) < e.amount)
             .reduce((sum, e) => sum + toCents(e.amount), 0)
         : 0
 

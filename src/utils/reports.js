@@ -1,4 +1,4 @@
-import { balances, lastDate, readMonth, shiftMonth, sumAmounts, totals } from './planner.js'
+import { balances, lastDate, readMonth, savingsPortion, shiftMonth, sumAmounts, totals } from './planner.js'
 import { paymentMethodLabel } from './constants.js'
 import { getMonthYearKey } from './formatters.js'
 
@@ -6,17 +6,18 @@ export const labels = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oc
 export const metrics = {income:'Ingresos', spending:'Gastos', savings:'Ahorro', available:'Disponible', pending:'Pendiente', budget:'Presupuesto'}
 
 export function summarize(data, now = new Date()) {
-    const {income, available, pending, projected} = balances(data)
+    const {income, available, pending, projected, fromSavings} = balances(data)
     const spending = sumAmounts(data.expenses.filter(e => e.type !== 'savings'))
     const savings = sumAmounts(data.expenses.filter(e => e.type === 'savings'))
     const today = getMonthYearKey(now)
     const elapsed = now.getDate()
     const days = Number(lastDate(data.monthKey).slice(-2))
     const variable = data.expenses.filter(e => !e.sequence && !e.maturityId && e.type !== 'savings'
+        && savingsPortion(e) < e.amount
         && e.date.startsWith(today + '-') && Number(e.date.slice(-2)) <= elapsed)
     const extra = data.monthKey === today
         ? Math.round(sumAmounts(variable) * 100 * (days - elapsed) / elapsed) / 100 : 0
-    return {income, spending, savings, available, pending, projected, extra,
+    return {income, spending, savings, available, pending, projected, fromSavings, extra,
         closing: Math.round((projected - extra) * 100) / 100, budget:totals(data).totalBudgeted}
 }
 

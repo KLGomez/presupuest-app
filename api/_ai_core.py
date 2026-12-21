@@ -9,17 +9,14 @@ from datetime import date as dt_date
 from typing import Any, Callable, Literal
 
 import httpx
-from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 
 DEFAULT_SUPABASE_URL = "https://oqqfxpgazlqicbnitpwh.supabase.co"
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-MAX_BODY_BYTES = 3_500_000
-MAX_IMAGE_BASE64_LEN = 2_600_000
-ALLOWED_ACTIONS = {"diagnose", "parse-expense", "scan-receipt"}
-ALLOWED_IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp"}
-ALLOWED_PAYMENT_METHODS = {"", "cash", "transfer", "qr", "debit", "credit", "auto_debit", "other"}
+MAX_BODY_BYTES = 200_000
+ALLOWED_ACTIONS = {"diagnose", "parse-expense"}
+ALLOWED_PAYMENT_METHODS = {"", "cash", "transfer", "qr", "debit", "credit", "auto_debit", "savings", "other"}
 ALLOWED_TYPES = {"need", "want", "savings", "debt"}
 ALLOWED_MODES = {"once", "monthly", "installments"}
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -44,8 +41,9 @@ class ParsedExpenseOutput(BaseModel):
     date: str | None = Field(default=None, description="Fecha en formato YYYY-MM-DD si se conoce")
     categoryId: str = Field(default="other", description="ID exacto de la categoría disponible")
     type: Literal["need", "want", "savings", "debt"] = Field(default="need")
-    paymentMethod: Literal["", "cash", "transfer", "qr", "debit", "credit", "auto_debit", "other"] = Field(default="")
+    paymentMethod: Literal["", "cash", "transfer", "qr", "debit", "credit", "auto_debit", "savings", "other"] = Field(default="")
     card: str = Field(default="", description="Alias exacto de la tarjeta si aplica")
+    fromSavings: bool = Field(default=False, description="True si el gasto se pagó descontando de ahorros")
     mode: Literal["once", "monthly", "installments"] = Field(default="once")
     installments: int | None = Field(default=None, description="Cantidad de cuotas (2 a 60) si aplica")
     confidence: Literal["alta", "media", "baja"] = Field(default="media")
@@ -69,7 +67,7 @@ def build_llm(api_key: str, model: str | None = None):
         model=model or DEFAULT_GEMINI_MODEL,
         google_api_key=api_key,
         timeout=25,
-        max_retries=1,
+        max_retries=2,
     )
 
 
@@ -170,6 +168,7 @@ def sanitize_parsed_expense(
         "type": expense_type,
         "paymentMethod": payment_method,
         "card": card,
+        "fromSavings": bool(expense_type != "savings" and (model.fromSavings or payment_method == "savings")),
         "mode": mode,
         "installments": installments,
         "confidence": model.confidence if model.confidence in {"alta", "media", "baja"} else "media",
@@ -242,42 +241,6 @@ def run_parse_expense(llm, payload: dict[str, Any]) -> dict[str, Any]:
         "cards_text": cards_text,
         "text": text,
     })
-    return sanitize_parsed_expense(result, categories=categories, cards=cards)
-
-
-def run_scan_receipt(llm, payload: dict[str, Any]) -> dict[str, Any]:
-    mime_type = str(payload.get("mimeType") or "").strip().lower()
-    image_b64 = str(payload.get("imageBase64") or "").strip()
-    if mime_type not in ALLOWED_IMAGE_MIMES:
-        raise ValueError("Formato de imagen no soportado. Usá JPEG, PNG o WebP.")
-    if not image_b64:
-        raise ValueError("Falta la imagen del ticket.")
-    if len(image_b64) > MAX_IMAGE_BASE64_LEN:
-        raise OverflowError("La imagen supera el tamaño máximo permitido.")
-    categories = payload.get("categories") if isinstance(payload.get("categories"), list) else []
-    cards = payload.get("cards") if isinstance(payload.get("cards"), list) else []
-    today = _valid_iso_date(payload.get("today")) or dt_date.today().isoformat()
-    cats_text, cards_text = _format_catalogs(categories, cards)
-
-    messages = [
-        SystemMessage(
-            content=(
-                "Sos un lector experto de tickets y facturas en Argentina. "
-                f"Hoy es {today}. Extraé el comercio/concepto breve, el importe TOTAL pagado en ARS, "
-                "la fecha (YYYY-MM-DD si es legible), el medio de pago si figura y la categoría más apropiada "
-                f"de esta lista: [{cats_text}]. Tarjetas disponibles: [{cards_text}]. "
-                "Si la imagen no es legible o no es un comprobante, usá confidence='baja' y explicá en notes."
-            )
-        ),
-        HumanMessage(
-            content=[
-                {"type": "text", "text": "Extraé los datos de este ticket o factura para pre-cargar el gasto."},
-                {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{image_b64}"}},
-            ]
-        ),
-    ]
-    structured = llm.with_structured_output(ParsedExpenseOutput)
-    result = structured.invoke(messages)
     return sanitize_parsed_expense(result, categories=categories, cards=cards)
 
 
@@ -406,10 +369,8 @@ def handle_ai_request(
 
         if action == "diagnose":
             data = run_diagnose(llm, payload)
-        elif action == "parse-expense":
-            data = run_parse_expense(llm, payload)
         else:
-            data = run_scan_receipt(llm, payload)
+            data = run_parse_expense(llm, payload)
 
         return 200, base_headers, {"ok": True, "action": action, "data": data, "quota": quota}
     except OverflowError as exc:
@@ -418,4 +379,9 @@ def handle_ai_request(
         return 400, base_headers, {"error": str(exc)}
     except Exception as exc:
         print(f"ai_assistant error ({action}): {exc}")
+        err_text = str(exc)
+        if "503" in err_text or "UNAVAILABLE" in err_text or "high demand" in err_text.lower():
+            return 503, base_headers, {
+                "error": "El servicio de IA está con alta demanda en este momento. Intentá de nuevo en unos segundos."
+            }
         return 500, base_headers, {"error": "No se pudo completar el análisis con IA. Intentá de nuevo en unos momentos."}

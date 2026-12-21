@@ -109,9 +109,9 @@ test('Repeticiones conservan el importe y no duplican pagos', () => {
     const first = saveSchedule(db,readMonth(db,'2026-12'),purchase,'monthly',3)
     assert.equal(balances(first.data).available,-100)
     const jan = readMonth(db,'2027-01').data
-    assert.deepEqual(balances(jan), {income:0, available:0, pending:100, projected:-100})
+    assert.deepEqual(balances(jan), {income:0, available:0, pending:100, projected:-100, fromSavings:0})
     const paid = register(jan,{...purchase, date:jan.maturities[0].date, maturityId:jan.maturities[0].id})
-    assert.deepEqual(balances(paid), {income:0, available:-100, pending:0, projected:-100})
+    assert.deepEqual(balances(paid), {income:0, available:-100, pending:0, projected:-100, fromSavings:0})
     const edited = editExpense(paid, paid.expenses[0].id, {...paid.expenses[0],amount:95})
     assert.equal(edited.maturities[0].expenseId,edited.expenses[0].id)
     assert.equal(balances(edited).available,-95)
@@ -165,7 +165,7 @@ test('addedBy se preserva al registrar, editar y restaurar movimientos', () => {
 })
 
 import {annualReport,reportTables,summarize} from './src/utils/reports.js'
-import {paymentMethodLabel} from './src/utils/constants.js'
+import {CATEGORIES, paymentMethodLabel} from './src/utils/constants.js'
 import {excelBytes,pdfBytes} from './src/utils/exportReports.js'
 
 test('El informe distingue ahorro, pagos, meses ausentes y errores', () => {
@@ -233,7 +233,7 @@ test('Excel conserva valores, fórmulas y conceptos como texto. PDF genera tabla
     assert.match(pdf,/\/Count 3\b/)
 })
 
-import { editMaturity, removeSeriesPending, renameCardInDb, scheduleMaturities, saveMaturitySchedule } from './src/utils/planner.js'
+import { cardPortion, editMaturity, removeSeriesPending, renameCardInDb, savingsPortion, scheduleMaturities, saveMaturitySchedule } from './src/utils/planner.js'
 
 test('scheduleMaturities y saveMaturitySchedule ajustan fin de mes, son atómicos y compatibles con removeSeriesPending', () => {
     const rent = { service: 'Alquiler', amount: 450000, type: 'need', date: '2027-01-31' }
@@ -362,4 +362,67 @@ test('paymentMethod se valida, persiste y se exporta bajo Medio de pago', () => 
     assert.equal(movTable.headers[5], 'Medio de pago')
     assert.ok(movTable.rows.some(r => r[2] === 'Almuerzo' && r[5] === 'QR / Billetera virtual'))
     assert.ok(movTable.rows.some(r => r[2] === 'Gimnasio' && r[5] === 'Débito automático'))
+})
+
+test('Vivienda, descuento de ahorros y pagos divididos mantienen invariantes exactas', () => {
+    assert.ok(CATEGORIES.some(c => c.id === 'housing' && c.name === 'Vivienda'))
+
+    const db = memory()
+    const snap = readMonth(db, '2026-12')
+    const base = {
+        ...snap.data,
+        income: 500000,
+        goals: [{ id: 'g1', name: 'Fondo emergencia', amount: 300000 }],
+        cards: ['Visa'],
+    }
+    const withSavingsDeposit = register(base, {
+        amount: 200000, description: 'Aporte fondo', date: '2026-12-01',
+        categoryId: 'savings', type: 'savings', goalId: 'g1',
+    })
+    const withHousingFromSavings = register(withSavingsDeposit, {
+        amount: 120000, description: 'Seña alquiler', date: '2026-12-05',
+        categoryId: 'housing', type: 'need', fromSavings: true, paymentMethod: 'savings', goalId: 'g1',
+    })
+    const withSplit = register(withHousingFromSavings, {
+        amount: 100000, description: 'Heladera', date: '2026-12-10',
+        categoryId: 'home', type: 'need', paymentMethod: '', card: '',
+        payments: [
+            { method: 'cash', amount: 30000 },
+            { method: 'credit', card: 'Visa', amount: 45000 },
+            { method: 'savings', amount: 25000 },
+        ],
+    })
+    const saved = saveMonth(db, snap, withSplit)
+    const bal = balances(saved.data)
+    // Aporte 200.000 sí resta del ingreso; vivienda 120.000 (100% ahorros) no; heladera solo resta 75.000 (30k + 45k)
+    assert.equal(bal.fromSavings, 145000)
+    assert.equal(bal.available, 225000)
+    assert.equal(bal.projected, 225000)
+
+    const splitExp = saved.data.expenses.find(e => e.description === 'Heladera')
+    assert.equal(savingsPortion(splitExp), 25000)
+    assert.equal(cardPortion(splitExp, 'Visa'), 45000)
+    assert.equal(paymentMethodLabel(splitExp), 'Efectivo + Visa +1')
+
+    // Validación: rechaza pago dividido cuya suma no coincida con el total
+    assert.throws(() => saveMonth(db, saved, register(saved.data, {
+        amount: 10000, description: 'Mal split', date: '2026-12-12',
+        categoryId: 'other', type: 'want',
+        payments: [{ method: 'cash', amount: 4000 }, { method: 'debit', amount: 5000 }],
+    })))
+
+    // Validación: rechaza fromSavings en type='savings'
+    assert.throws(() => saveMonth(db, saved, register(saved.data, {
+        amount: 5000, description: 'Incoherente', date: '2026-12-12',
+        categoryId: 'savings', type: 'savings', fromSavings: true,
+    })))
+
+    // renameCardInDb también actualiza tarjetas dentro de payments
+    db.setItem('planner-cards', JSON.stringify(['Visa']))
+    const renamed = renameCardInDb(db, {
+        ...saved,
+        cards: ['Visa'],
+        cardRaw: JSON.stringify(['Visa']),
+    }, 'Visa', 'Visa Gal')
+    assert.equal(cardPortion(renamed.current.data.expenses.find(e => e.description === 'Heladera'), 'Visa Gal'), 45000)
 })

@@ -54,6 +54,29 @@ const record = value => value && typeof value === 'object' && !Array.isArray(val
 const string = value => typeof value === 'string' && value.length > 0
 const monthPattern = /^planner-\d{4}-(0[1-9]|1[0-2])$/
 
+export function savingsPortion(expense) {
+    if (!expense) return 0
+    if (Array.isArray(expense.payments) && expense.payments.length > 0) {
+        return expense.payments
+            .filter(p => p.method === 'savings')
+            .reduce((sum, p) => sum + cents(p.amount), 0) / 100
+    }
+    if (expense.fromSavings === true || expense.paymentMethod === 'savings') {
+        return cents(expense.amount) / 100
+    }
+    return 0
+}
+
+export function cardPortion(expense, cardName) {
+    if (!expense || !cardName) return 0
+    if (Array.isArray(expense.payments) && expense.payments.length > 0) {
+        return expense.payments
+            .filter(p => p.card === cardName)
+            .reduce((sum, p) => sum + cents(p.amount), 0) / 100
+    }
+    return expense.card === cardName ? cents(expense.amount) / 100 : 0
+}
+
 function validateMonth(monthKey, value) {
     check(monthPattern.test('planner-' + monthKey) && record(value))
     check(!value.monthKey || value.monthKey === monthKey)
@@ -65,9 +88,26 @@ function validateMonth(monthKey, value) {
     for (const row of [...data.expenses, ...data.maturities]) {
         if (row.card != null) check(typeof row.card === 'string')
         if (row.paymentMethod != null) check(typeof row.paymentMethod === 'string')
+        if (row.fromSavings != null) {
+            check(typeof row.fromSavings === 'boolean')
+            if (row.fromSavings === true) check(row.type !== 'savings')
+        }
+        if (row.payments != null) {
+            check(Array.isArray(row.payments) && row.payments.length >= 2)
+            let splitSum = 0
+            for (const part of row.payments) {
+                check(record(part) && string(part.method) && money(part.amount) && part.amount > 0)
+                if (part.card != null) check(typeof part.card === 'string')
+                splitSum += cents(part.amount)
+            }
+            check(splitSum === cents(row.amount))
+        }
         if (row.sequence != null) check(string(row.sequence))
         if (row.addedBy != null) check(typeof row.addedBy === 'string')
-        if (row.goalId) check(row.type === 'savings' && data.goals.some(goal => goal.id === row.goalId))
+        if (row.goalId) {
+            const canLinkGoal = row.type === 'savings' || row.fromSavings === true || savingsPortion(row) > 0
+            check(canLinkGoal && data.goals.some(goal => goal.id === row.goalId))
+        }
     }
     check(money(data.income) && record(data.budgets) && Object.values(data.budgets).every(money))
     for (const rows of [data.expenses, data.maturities]) {
@@ -161,9 +201,16 @@ export const sumAmounts = rows => rows.reduce((sum, row) => sum + cents(row.amou
 
 export function balances(data) {
     const income = cents(data.income) + cents(sumAmounts(data.incomes || []))
-    const available = income - cents(sumAmounts(data.expenses))
+    const fromSavingsCents = data.expenses.reduce((sum, e) => sum + cents(savingsPortion(e)), 0)
+    const available = income - (cents(sumAmounts(data.expenses)) - fromSavingsCents)
     const pending = sumAmounts(data.maturities.filter(m => m.status === 'pending'))
-    return {income:income / 100, available:available / 100, pending, projected:(available - cents(pending)) / 100}
+    return {
+        income: income / 100,
+        available: available / 100,
+        pending,
+        projected: (available - cents(pending)) / 100,
+        fromSavings: fromSavingsCents / 100,
+    }
 }
 
 export function copyBudgets(db, data) {
@@ -175,8 +222,13 @@ export function editExpense(data, id, fields) {
     const original = data.expenses.find(e => e.id === id)
     check(original && fields.date.startsWith(data.monthKey + '-') && validDate(fields.date))
     check(money(fields.amount) && fields.amount > 0 && fields.description.trim())
-    const {amount, description, date, type, categoryId, goalId, card, paymentMethod} = fields
-    const updated = {...original, amount, description, date, type, categoryId, goalId, card, paymentMethod}
+    const {amount, description, date, type, categoryId, goalId, card, paymentMethod, fromSavings, payments} = fields
+    const updated = {...original, amount, description, date, type, categoryId, goalId, card, paymentMethod, fromSavings: Boolean(fromSavings)}
+    if (Array.isArray(payments) && payments.length >= 2) {
+        updated.payments = payments
+    } else {
+        delete updated.payments
+    }
     return {...data, expenses:data.expenses.map(e => e.id === id ? updated : e)}
 }
 
@@ -279,13 +331,24 @@ export function renameCardInDb(db, snapshot, oldName, newName) {
     for (const key of keys) {
         const monthKey = key.slice(8)
         const before = readMonth(db, monthKey)
-        const hasExpense = before.data.expenses.some(e => e.card === oldName)
+        const hasExpense = before.data.expenses.some(e =>
+            e.card === oldName || (Array.isArray(e.payments) && e.payments.some(p => p.card === oldName))
+        )
         const hasMaturity = before.data.maturities.some(m => m.card === oldName)
         if (hasExpense || hasMaturity) {
             check(db.getItem(key) === before.raw)
             const nextData = validateMonth(monthKey, {
                 ...before.data,
-                expenses: before.data.expenses.map(e => e.card === oldName ? { ...e, card: trimmed } : e),
+                expenses: before.data.expenses.map(e => {
+                    const updated = e.card === oldName ? { ...e, card: trimmed } : e
+                    if (Array.isArray(updated.payments) && updated.payments.some(p => p.card === oldName)) {
+                        return {
+                            ...updated,
+                            payments: updated.payments.map(p => p.card === oldName ? { ...p, card: trimmed } : p),
+                        }
+                    }
+                    return updated
+                }),
                 maturities: before.data.maturities.map(m => m.card === oldName ? { ...m, card: trimmed } : m),
             })
             entries.push([key, nextData])
