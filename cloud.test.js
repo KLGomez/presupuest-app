@@ -142,6 +142,12 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     await assert.rejects(rows('select * from public.due_maturities_to_notify()'))
     await assert.rejects(rows(`select public.claim_test_email_slot('${owner}'::uuid, 300)`))
     await assert.rejects(db.exec(`update public.notification_preferences set last_test_email_at=now() where user_id='${owner}'`))
+    // Regresión PostgREST .upsert(): ON CONFLICT DO UPDATE incluye user_id = excluded.user_id
+    await db.exec(`insert into public.notification_preferences(user_id,email_due_alerts,days_before,timezone) values ('${owner}',false,1,'America/Argentina/Buenos_Aires') on conflict (user_id) do update set user_id = excluded.user_id, email_due_alerts = excluded.email_due_alerts, days_before = excluded.days_before, timezone = excluded.timezone`)
+    assert.equal((await rows(`select email_due_alerts, days_before from public.notification_preferences where user_id='${owner}'`))[0].email_due_alerts, false)
+    await db.exec(`insert into public.notification_preferences(user_id,email_due_alerts,days_before,timezone) values ('${owner}',true,3,'America/Argentina/Buenos_Aires') on conflict (user_id) do update set user_id = excluded.user_id, email_due_alerts = excluded.email_due_alerts, days_before = excluded.days_before, timezone = excluded.timezone`)
+    assert.equal((await rows(`select email_due_alerts, days_before from public.notification_preferences where user_id='${owner}'`))[0].days_before, 3)
+    await assert.rejects(db.exec(`update public.notification_preferences set user_id='${other}' where user_id='${owner}'`))
     await as(other, 'intruso@gmail.com')
     assert.equal((await rows('select * from public.notification_preferences')).length,0)
     await assert.rejects(db.exec("insert into public.notification_preferences(user_id,email_due_alerts) values ('"+owner+"',false)"))
