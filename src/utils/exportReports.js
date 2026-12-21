@@ -1,51 +1,45 @@
 import { reportTables } from './reports.js'
 import { formatCurrency } from './formatters.js'
+import { buildWorkbookBytes } from './xlsx.js'
 
 const widths = [[22,19,19,19,19,19,19],[34,22,22,20],[14,16,45,24,14,22,20]]
-const money = '"$" #,##0.00;[Red]("$" #,##0.00);"-"'
-const blue = 'FF303D69'
-const band = color => ({type:'pattern',pattern:'solid',fgColor:{argb:color}})
 
 export async function excelBytes(report) {
-    const {default:ExcelJS} = await import('exceljs')
-    const book = new ExcelJS.Workbook()
-    reportTables(report).forEach(({name,headers,rows,numeric}, index) => {
-        const sheet = book.addWorksheet(name, {views:[{state:'frozen',ySplit:3,showGridLines:false}]})
-        sheet.columns = widths[index].map(width => ({width}))
-        sheet.mergeCells(1,1,1,headers.length)
-        sheet.getCell('A1').value = name + '  /  ' + report.year + '     ·     ARS'
-        sheet.getCell('A1').font = {size:15,bold:true,color:{argb:blue}}
-        sheet.getRow(1).height = 29
-        sheet.mergeCells(2,1,2,headers.length)
-        sheet.getCell('A2').value = 'PresupuestApp    |    Disponible = ingresos - gastos - ahorro. Los pendientes se muestran por separado.'
-        sheet.getRow(2).height = 23
-        const head = sheet.addRow(headers)
-        head.fill = band(blue)
-        head.font = {bold:true,color:{argb:'FFFFFFFF'}}
-        head.height = 22
-        rows.forEach((values,i) => {
-            const row = sheet.addRow(values)
+    const sheets = reportTables(report).map(({ name, headers, rows, numeric }, index) => ({
+        name,
+        title: name + '  /  ' + report.year + '     ·     ARS',
+        subtitle: 'PresupuestApp    |    Disponible = ingresos - gastos - ahorro. Los pendientes se muestran por separado.',
+        headers,
+        numeric,
+        widths: widths[index],
+        autoFilter: index > 0 && rows.length > 0,
+        rows: rows.map((values, i) => {
             const isTotal = index === 0 && i === 12
-            if (isTotal) {
-                row.fill = band('FFDAF5EE')
-                row.font = {bold:true}
-            } else if (i % 2 === 0) row.fill = band('FFF0F4FA')
-            row.eachCell((cell,col) => {
-                cell.alignment = {vertical:'middle',wrapText:true,horizontal:col > numeric ? 'right' : 'left'}
-                if (typeof cell.value !== 'number') return
-                cell.numFmt = index === 1 && col === 4 ? '0.0%' : money
-                const letter = String.fromCharCode(64+col)
-                const n = row.number
-                let formula
-                if (isTotal) formula = 'SUM(' + letter + '4:' + letter + '15)'
-                else if (index === 0 && col === 5) formula = 'B'+n+'-C'+n+'-D'+n
-                else if (index === 1 && col === 4) formula = 'IF(Resumen!$G$16=0,0,B'+n+'/Resumen!$G$16)'
-                if (formula) cell.value = {formula,result:cell.value}
-            })
-        })
-        if (index > 0 && rows.length) sheet.autoFilter = {from:{row:3,column:1},to:{row:3+rows.length,column:headers.length}}
-    })
-    return book.xlsx.writeBuffer()
+            const excelRow = i + 4
+            return {
+                isTotal,
+                cells: values.map((value, colIdx) => {
+                    const col = colIdx + 1
+                    const align = col > numeric ? 'right' : 'left'
+                    if (typeof value !== 'number') {
+                        return { value, align }
+                    }
+                    const letter = String.fromCharCode(64 + col)
+                    let formula
+                    if (isTotal) formula = 'SUM(' + letter + '4:' + letter + '15)'
+                    else if (index === 0 && col === 5) formula = 'B' + excelRow + '-C' + excelRow + '-D' + excelRow
+                    else if (index === 1 && col === 4) formula = 'IF(Resumen!$G$16=0,0,B' + excelRow + '/Resumen!$G$16)'
+                    return {
+                        value,
+                        align,
+                        format: index === 1 && col === 4 ? 'percent' : 'money',
+                        formula,
+                    }
+                }),
+            }
+        }),
+    }))
+    return buildWorkbookBytes(sheets)
 }
 
 export async function pdfBytes(report) {
