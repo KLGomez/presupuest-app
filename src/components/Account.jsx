@@ -39,7 +39,7 @@ function clearLastSpace(id) {
 
 export default function Account({ children }) {
     const { confirm } = useFeedback()
-    const { isInstalled, triggerInstall } = usePwaInstall()
+    const { isInstalled, openInstallModal } = usePwaInstall()
     const generation = useRef(0)
     const autoOpenedUid = useRef(null)
     const [authReady,setAuthReady] = useState(false)
@@ -285,7 +285,7 @@ export default function Account({ children }) {
                             onClick={event => {
                                 const menu = event.currentTarget.closest('details')
                                 if (menu) menu.open = false
-                                triggerInstall()
+                                openInstallModal()
                             }}
                         >
                             <Download size={15} aria-hidden="true"/>
@@ -385,7 +385,7 @@ export default function Account({ children }) {
                             onClick={event => {
                                 const menu = event.currentTarget.closest('details')
                                 if (menu) menu.open = false
-                                triggerInstall()
+                                openInstallModal()
                             }}
                         >
                             <Download size={15} aria-hidden="true"/>

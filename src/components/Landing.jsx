@@ -86,7 +86,7 @@ const SECURITY_BLOCKS = [
 
 export default function Landing({ authForm, busy, message, authError, hasPendingInvite = false, onDismissError, onTryLocal }) {
   const { isDark, toggleTheme } = useTheme();
-  const { isInstalled, triggerInstall } = usePwaInstall();
+  const { isInstalled, openInstallModal } = usePwaInstall();
   const year = new Date().getFullYear();
 
   return (
@@ -203,7 +203,7 @@ export default function Landing({ authForm, busy, message, authError, hasPending
                           <span>Ya instalada en este dispositivo</span>
                         </span>
                       ) : (
-                        <button type="button" className="landing-install-link" onClick={triggerInstall}>
+                        <button type="button" className="landing-install-link" onClick={openInstallModal}>
                           <Download size={14} aria-hidden="true" />
                           <span>Instalar en este dispositivo</span>
                         </button>
