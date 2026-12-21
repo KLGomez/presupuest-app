@@ -233,7 +233,37 @@ test('Excel conserva valores, fórmulas y conceptos como texto. PDF genera tabla
     assert.match(pdf,/\/Count 3\b/)
 })
 
-import { editMaturity, removeSeriesPending, renameCardInDb } from './src/utils/planner.js'
+import { editMaturity, removeSeriesPending, renameCardInDb, scheduleMaturities, saveMaturitySchedule } from './src/utils/planner.js'
+
+test('scheduleMaturities y saveMaturitySchedule ajustan fin de mes, son atómicos y compatibles con removeSeriesPending', () => {
+    const rent = { service: 'Alquiler', amount: 450000, type: 'need', date: '2027-01-31' }
+    const planned = scheduleMaturities(rent, 4)
+    assert.deepEqual(planned.map(m => m.date), ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30'])
+    assert.deepEqual(planned.map(m => m.sequence), ['Mes 1/4', 'Mes 2/4', 'Mes 3/4', 'Mes 4/4'])
+    assert.equal(new Set(planned.map(m => m.seriesId)).size, 1)
+    assert.throws(() => scheduleMaturities(rent, 1))
+    assert.throws(() => scheduleMaturities(rent, 61))
+
+    const db = memory()
+    const saved = saveMaturitySchedule(db, readMonth(db, '2027-01'), rent, 4)
+    assert.equal(saved.count, 4)
+    assert.equal(readMonth(db, '2027-02').data.maturities[0].date, '2027-02-28')
+    assert.equal(readMonth(db, '2027-04').data.maturities[0].date, '2027-04-30')
+
+    // Compatible con eliminación de serie
+    const seriesId = readMonth(db, '2027-01').data.maturities[0].seriesId
+    const removed = removeSeriesPending(db, '2027-01', seriesId)
+    assert.equal(removed.removedCount, 4)
+    assert.equal(readMonth(db, '2027-01').data.maturities.length, 0)
+    assert.equal(readMonth(db, '2027-04').data.maturities.length, 0)
+
+    // No escribe nada si un mes futuro está corrupto
+    const db2 = memory()
+    db2.setItem('planner-2027-03', '{roto')
+    assert.throws(() => saveMaturitySchedule(db2, readMonth(db2, '2027-01'), rent, 4))
+    assert.equal(db2.getItem('planner-2027-01'), null)
+    assert.equal(db2.getItem('planner-2027-02'), null)
+})
 
 test('editMaturity actualiza vencimientos pendientes y rechaza pagados o fuera de mes', () => {
     const edited = editMaturity(month, 'a', { service: '  Luz EDESUR ', amount: 150.5, date: '2026-11-22', type: 'debt' })

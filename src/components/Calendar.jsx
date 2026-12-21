@@ -78,9 +78,13 @@ const Calendar = () => {
         type: EXPENSE_TYPES[0].id,
         date: '',
     });
+    const [repeatMode, setRepeatMode] = useState('once');
+    const [repeatCount, setRepeatCount] = useState('12');
 
     const resetForm = (day = selectedDay) => {
         setEditingMaturityId(null);
+        setRepeatMode('once');
+        setRepeatCount('12');
         setFormData({
             service: '',
             amount: '',
@@ -149,12 +153,18 @@ const Calendar = () => {
             return;
         }
 
+        const count = !editingMaturityId && repeatMode === 'monthly' ? Number(repeatCount) : 1;
+        if (repeatMode === 'monthly' && (!Number.isInteger(count) || count < 2 || count > 60)) return;
+
         if (addMaturity({
             service,
             amount,
             type: formData.type,
             date,
-        })) {
+        }, count)) {
+            if (count > 1) {
+                toast(`Se programaron ${count} vencimientos mensuales.`, { tone: 'success' });
+            }
             resetForm(selectedDay);
         }
     };
@@ -493,11 +503,45 @@ const Calendar = () => {
                                         />
                                     )}
 
+                                    {!editingMaturityId && (
+                                        <div className="space-y-2 pt-1">
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <select
+                                                    aria-label="Frecuencia del vencimiento"
+                                                    className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 text-sm font-semibold text-slate-700 dark:text-slate-100 dark:bg-slate-800 focus:outline-none min-h-[40px] py-1"
+                                                    value={repeatMode}
+                                                    onChange={e => setRepeatMode(e.target.value)}
+                                                >
+                                                    <option value="once" className="dark:bg-slate-800">Una vez</option>
+                                                    <option value="monthly" className="dark:bg-slate-800">Repetir cada mes</option>
+                                                </select>
+                                                {repeatMode === 'monthly' && (
+                                                    <input
+                                                        required
+                                                        type="number"
+                                                        min="2"
+                                                        max="60"
+                                                        aria-label="Cantidad de meses"
+                                                        placeholder="Meses"
+                                                        className="w-full bg-transparent border-b-2 border-slate-300 dark:border-slate-600 font-bold text-slate-700 dark:text-slate-100 focus:outline-none text-sm min-h-[40px] py-1 tabular-nums"
+                                                        value={repeatCount}
+                                                        onChange={e => setRepeatCount(e.target.value)}
+                                                    />
+                                                )}
+                                            </div>
+                                            {repeatMode === 'monthly' && (
+                                                <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                                                    Se programará el día {selectedDay} (o último día del mes) durante {repeatCount || '—'} meses. Podés editar cada mes o eliminar toda la serie.
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+
                                     <button
                                         type="submit"
                                         className="w-full min-h-[44px] bg-indigo-600 text-white rounded-xl py-2 font-bold text-base hover:bg-slate-700 dark:hover:bg-indigo-500 active:scale-[0.99] transition-all mt-2 shadow-sm"
                                     >
-                                        {editingMaturityId ? 'Guardar cambios' : 'Guardar vencimiento'}
+                                        {editingMaturityId ? 'Guardar cambios' : repeatMode === 'monthly' ? 'Programar vencimientos' : 'Guardar vencimiento'}
                                     </button>
                                 </form>
 
