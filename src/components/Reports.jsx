@@ -1,5 +1,5 @@
 import {useMemo, useState} from 'react'
-import {usePlanner} from '../context/PlannerContext'
+import {usePlannerActions, usePlannerState} from '../context/PlannerContext'
 import {useFeedback} from '../context/FeedbackContext'
 import {annualReport, labels, metrics} from '../utils/reports'
 import {buildBiSnapshot} from '../utils/analytics'
@@ -47,7 +47,8 @@ function History({report,select}) {
 }
 
 export default function Reports({ userId = null }) {
-    const {setSelectedMonth,categories,data,db} = usePlanner()
+    const {categories, data, db} = usePlannerState()
+    const {setSelectedMonth} = usePlannerActions()
     const {toast} = useFeedback()
     const report = useMemo(()=>annualReport(db,data.monthKey,categories),[data,categories,db])
     const biSnapshot = useMemo(()=>buildBiSnapshot(db,data.monthKey,categories),[db,data,categories])

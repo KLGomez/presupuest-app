@@ -1,4 +1,33 @@
-function colLetter(index) {
+export type WorkbookCellValue = string | number | null | undefined
+export type WorkbookCellFormat = 'money' | 'percent'
+export type WorkbookCellAlign = 'left' | 'right'
+
+export interface WorkbookCell {
+    value: WorkbookCellValue
+    format?: WorkbookCellFormat
+    align?: WorkbookCellAlign
+    formula?: string
+}
+
+export interface WorkbookRow {
+    isTotal?: boolean
+    cells: WorkbookCell[]
+}
+
+export interface WorkbookSheet {
+    name: string
+    title: string
+    subtitle: string
+    headers: string[]
+    numeric: number
+    widths: number[]
+    autoFilter?: boolean
+    rows: WorkbookRow[]
+}
+
+type RowVariant = 'total' | 'zebra' | 'normal'
+
+function colLetter(index: number): string {
     let n = index
     let label = ''
     while (n > 0) {
@@ -9,7 +38,7 @@ function colLetter(index) {
     return label
 }
 
-function escapeXml(value) {
+function escapeXml(value: string | number): string {
     return String(value)
         // eslint-disable-next-line no-control-regex
         .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
@@ -69,7 +98,7 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   </cellStyles>
 </styleSheet>`
 
-function dataStyleIndex(cell, variant) {
+function dataStyleIndex(cell: WorkbookCell, variant: RowVariant): number {
     const offset = variant === 'total' ? 2 : variant === 'zebra' ? 1 : 0
     if (cell.format === 'money') return 8 + offset
     if (cell.format === 'percent') return 11 + offset
@@ -77,7 +106,7 @@ function dataStyleIndex(cell, variant) {
     return 5 + offset
 }
 
-function renderCell(ref, styleId, cell) {
+function renderCell(ref: string, styleId: number, cell: WorkbookCell): string {
     if (cell.value === null || cell.value === undefined) {
         return `<c r="${ref}" s="${styleId}"/>`
     }
@@ -93,19 +122,19 @@ function renderCell(ref, styleId, cell) {
     return `<c r="${ref}" s="${styleId}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(cell.value)}</t></is></c>`
 }
 
-function renderWorksheetXml(sheet) {
+function renderWorksheetXml(sheet: WorkbookSheet): string {
     const colCount = sheet.headers.length
     const lastCol = colLetter(colCount)
     const colsXml = sheet.widths
         .map((width, idx) => `<col min="${idx + 1}" max="${idx + 1}" width="${width}" customWidth="1"/>`)
         .join('')
 
-    const rowsXml = []
+    const rowsXml: string[] = []
     rowsXml.push(
-        `<row r="1" ht="29" customHeight="1">${renderCell('A1', 1, { value: sheet.title })}</row>`
+        `<row r="1" ht="29" customHeight="1">${renderCell('A1', 1, { value: sheet.title })}</row>`,
     )
     rowsXml.push(
-        `<row r="2" ht="23" customHeight="1">${renderCell('A2', 2, { value: sheet.subtitle })}</row>`
+        `<row r="2" ht="23" customHeight="1">${renderCell('A2', 2, { value: sheet.subtitle })}</row>`,
     )
     const headerCells = sheet.headers
         .map((header, idx) => {
@@ -118,7 +147,7 @@ function renderWorksheetXml(sheet) {
 
     sheet.rows.forEach((rowDef, rowIdx) => {
         const excelRow = rowIdx + 4
-        const variant = rowDef.isTotal ? 'total' : rowIdx % 2 === 0 ? 'zebra' : 'normal'
+        const variant: RowVariant = rowDef.isTotal ? 'total' : rowIdx % 2 === 0 ? 'zebra' : 'normal'
         const cellsXml = rowDef.cells
             .map((cell, colIdx) => {
                 const ref = `${colLetter(colIdx + 1)}${excelRow}`
@@ -149,7 +178,7 @@ function renderWorksheetXml(sheet) {
 </worksheet>`
 }
 
-export async function buildWorkbookBytes(sheets) {
+export async function buildWorkbookBytes(sheets: WorkbookSheet[]): Promise<Uint8Array> {
     const { zipSync, strToU8 } = await import('fflate')
 
     const overrides = sheets
@@ -187,7 +216,7 @@ export async function buildWorkbookBytes(sheets) {
   <Relationship Id="rId${stylesRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`
 
-    const files = {
+    const files: Record<string, Uint8Array> = {
         '[Content_Types].xml': strToU8(contentTypes),
         '_rels/.rels': strToU8(rootRels),
         'xl/workbook.xml': strToU8(workbookXml),

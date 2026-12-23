@@ -1,9 +1,10 @@
 import {ArrowUpRight} from 'lucide-react'
-import {usePlanner} from '../context/PlannerContext'
+import {usePlannerState,usePlannerActions} from '../context/PlannerContext'
 import {getMonthYearKey} from '../utils/formatters'
 
 export default function Almanac() {
-    const {selectedMonth,data,setActiveTab} = usePlanner()
+    const {selectedMonth,data} = usePlannerState()
+    const {setActiveTab} = usePlannerActions()
     const [year,month] = selectedMonth.split('-').map(Number)
     const start = (new Date(year,month-1,1).getDay()+6)%7
     const length = new Date(year,month,0).getDate()

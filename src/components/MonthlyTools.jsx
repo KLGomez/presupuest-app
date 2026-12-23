@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { usePlanner } from '../context/PlannerContext'
+import { usePlannerActions, usePlannerState } from '../context/PlannerContext'
 import { useFeedback } from '../context/FeedbackContext'
 import { CATEGORIES } from '../utils/constants'
 import { formatCurrency } from '../utils/formatters'
@@ -8,7 +8,7 @@ import { balances, cardPortion, savingsPortion, sumAmounts } from '../utils/plan
 const BASE_CATEGORY_IDS = new Set(CATEGORIES.map(c => c.id))
 
 function EntryForm({kind, label}) {
-    const {addItem, addOption} = usePlanner()
+    const {addItem, addOption} = usePlannerActions()
     const monthly = kind === 'incomes' || kind === 'goals'
     function submit(event) {
         event.preventDefault()
@@ -31,7 +31,8 @@ function EntryForm({kind, label}) {
 }
 
 export default function MonthlyTools() {
-    const {data, cards, categories, removeItem, renameCard, removeCard, updateCategory, removeCategory} = usePlanner()
+    const {data, cards, categories} = usePlannerState()
+    const {removeItem, renameCard, removeCard, updateCategory, removeCategory} = usePlannerActions()
     const {confirm, toast} = useFeedback()
     const [editingCard, setEditingCard] = useState(null)
     const [cardDraft, setCardDraft] = useState('')

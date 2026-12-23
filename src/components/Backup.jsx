@@ -1,4 +1,4 @@
-import { usePlanner } from '../context/PlannerContext'
+import { usePlannerState } from '../context/PlannerContext'
 import { useFeedback } from '../context/FeedbackContext'
 import { backup, restore } from '../utils/planner'
 
@@ -44,7 +44,7 @@ async function importFile(event, db, { toast, confirm }) {
 }
 
 export default function Backup() {
-    const {db} = usePlanner()
+    const {db} = usePlannerState()
     const feedback = useFeedback()
     return <details className="text-sm font-sans text-slate-600 dark:text-slate-300 mb-4">
         <summary className="cursor-pointer py-3">Copias de seguridad</summary>

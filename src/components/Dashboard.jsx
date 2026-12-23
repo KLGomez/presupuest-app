@@ -1,7 +1,7 @@
 import {createElement, lazy, Suspense, useState} from 'react'
 import {ArrowUpRight,ArrowDownLeft,Building2,PiggyBank,Eye,EyeOff,ChevronRight,Utensils,Bus,Lightbulb,Popcorn,HeartPulse,House,GraduationCap,CreditCard,Shapes,ReceiptText,Plus} from 'lucide-react'
 import {balances,totals,sumAmounts} from '../utils/planner'
-import {usePlanner} from '../context/PlannerContext'
+import {usePlannerState,usePlannerActions,usePlannerUi} from '../context/PlannerContext'
 import {formatCurrency as money, formatDate} from '../utils/formatters'
 import {EXPENSE_TYPES, paymentMethodLabel} from '../utils/constants'
 import Almanac from './Almanac'
@@ -13,7 +13,8 @@ const icons = {food:Utensils,transport:Bus,utilities:Lightbulb,entertainment:Pop
 const colors = ['#37c6a3','#9991f5','#f8bf63','#f38b88']
 
 function Balance() {
-    const {data,setActiveTab} = usePlanner()
+    const {data} = usePlannerState()
+    const {setActiveTab} = usePlannerActions()
     const [hidden,hide] = useState(false)
     const {income,available,pending,projected,fromSavings} = balances(data)
     const savings = sumAmounts(data.expenses.filter(e=>e.type==='savings'))
@@ -37,7 +38,8 @@ function Balance() {
 }
 
 function BudgetRows() {
-    const {data,categories,setActiveTab} = usePlanner()
+    const {data,categories} = usePlannerState()
+    const {setActiveTab} = usePlannerActions()
     const [expanded,setExpanded] = useState(false)
     const {totalBudgeted,difference} = totals(data)
     const rows = categories.map(c=>({...c,plan:data.budgets[c.id] || 0,
@@ -67,7 +69,8 @@ function BudgetRows() {
 }
 
 function Distribution(){
-    const {data,setFilterType} = usePlanner()
+    const {data} = usePlannerState()
+    const {filterType,setFilterType} = usePlannerUi()
     const all = sumAmounts(data.expenses)
     const stats = EXPENSE_TYPES.map((type,i)=>{
         const amount = sumAmounts(data.expenses.filter(e=>e.type===type.id))
@@ -79,17 +82,18 @@ function Distribution(){
         <div className="type-ring" style={{background:all?'conic-gradient('+stops.join(',')+')':'var(--line)'}}>
             <div><small>Total del mes</small><b>{money(all)}</b></div>
         </div>
-        <div className="legend">{stats.map(s=><button key={s.id} aria-pressed={data.filterType===s.id} title="Filtrar movimientos"
-            onClick={()=>setFilterType(data.filterType===s.id?'all':s.id)}>
+        <div className="legend">{stats.map(s=><button key={s.id} aria-pressed={filterType===s.id} title="Filtrar movimientos"
+            onClick={()=>setFilterType(filterType===s.id?'all':s.id)}>
             <i style={{background:s.color}}/>{s.label}<span>{Math.round(s.percent)}%</span></button>)}</div>
     </section>
 }
 
 function Movements({open}){
-    const {data,categories,setFilterType} = usePlanner()
-    const list = data.expenses.filter(e=>data.filterType==='all'||e.type===data.filterType)
+    const {data,categories} = usePlannerState()
+    const {filterType,setFilterType} = usePlannerUi()
+    const list = data.expenses.filter(e=>filterType==='all'||e.type===filterType)
     return <section className="panel movements">
-        <div className="panel-head"><h2>Últimos movimientos</h2><select className="planner-input" aria-label="Filtrar movimientos" value={data.filterType} onChange={e=>setFilterType(e.target.value)}>
+        <div className="panel-head"><h2>Últimos movimientos</h2><select className="planner-input" aria-label="Filtrar movimientos" value={filterType} onChange={e=>setFilterType(e.target.value)}>
             <option value="all">Todos</option>{EXPENSE_TYPES.map(type=><option key={type.id} value={type.id}>{type.label}</option>)}
         </select></div>
         {!list.length && <p className="hint">{data.expenses.length?'No hay movimientos con este filtro.':'Tus gastos y aportes de ahorro aparecerán acá.'}</p>}

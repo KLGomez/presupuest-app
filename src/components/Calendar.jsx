@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { usePlanner } from '../context/PlannerContext';
+import { usePlannerActions, usePlannerState, usePlannerUi } from '../context/PlannerContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { EXPENSE_TYPES } from '../utils/constants';
 import { formatCurrency } from '../utils/formatters';
@@ -15,17 +15,15 @@ const TYPE_COLORS = {
 };
 
 const Calendar = () => {
+    const { selectedMonth, data } = usePlannerState();
     const {
-        selectedMonth, calendarDay, setCalendarDay,
-        data,
         addMaturity,
         editMaturity,
         reopenMaturity,
         deleteMaturity,
         deleteSeriesPending,
-
-        setExpenseToPrefill,
-    } = usePlanner();
+    } = usePlannerActions();
+    const { calendarDay, setCalendarDay, setExpenseToPrefill } = usePlannerUi();
     const { confirm, toast } = useFeedback();
     const lastTriggerRef = useRef(null);
 

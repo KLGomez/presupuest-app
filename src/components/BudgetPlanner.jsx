@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import MonthlyTools from './MonthlyTools';
 import { balances, totals } from '../utils/planner';
-import { usePlanner } from '../context/PlannerContext';
+import { usePlannerActions, usePlannerState } from '../context/PlannerContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { formatCurrency } from '../utils/formatters';
 
@@ -76,7 +76,8 @@ function CurrencyField({
 }
 
 const BudgetPlanner = () => {
-    const { data, updateIncome, categories, updateBudget, copyPrevious } = usePlanner();
+    const { data, categories } = usePlannerState();
+    const { updateIncome, updateBudget, copyPrevious } = usePlannerActions();
     const { toast } = useFeedback();
 
     const { totalBudgeted } = totals(data);

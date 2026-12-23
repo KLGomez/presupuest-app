@@ -1,6 +1,6 @@
 import { Bell, CalendarClock, Clock, Mail } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { usePlanner } from '../context/PlannerContext'
+import { usePlannerActions, usePlannerState } from '../context/PlannerContext'
 import { useFeedback } from '../context/FeedbackContext'
 import { upcoming } from '../utils/sync'
 import { formatDate } from '../utils/formatters'
@@ -42,7 +42,8 @@ async function deliverBrowserNotification(title, body, tag) {
 }
 
 export default function Reminders({ userId = null }) {
-    const { db, data, setSelectedMonth, setActiveTab } = usePlanner()
+    const { db, data } = usePlannerState()
+    const { setSelectedMonth, setActiveTab } = usePlannerActions()
     const { toast } = useFeedback()
     const [now, setNow] = useState(() => new Date())
     const supported = typeof window !== 'undefined' && 'Notification' in window

@@ -1,7 +1,7 @@
 import Account from './components/Account';
 import Backup from './components/Backup';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { PlannerProvider, usePlanner } from './context/PlannerContext';
+import { PlannerProvider, usePlannerState, usePlannerUi } from './context/PlannerContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { FeedbackProvider } from './context/FeedbackContext';
 import { PwaInstallProvider } from './context/PwaInstallContext';
@@ -16,7 +16,8 @@ import { AnimatePresence, LazyMotion, domAnimation, m } from 'framer-motion';
 const Reports = lazy(() => import('./components/Reports'));
 
 const PlannerLayout = ({ account, userId }) => {
-  const { activeTab, expenseToPrefill, setExpenseToPrefill, selectedMonth, blocked } = usePlanner();
+  const { selectedMonth, blocked } = usePlannerState();
+  const { activeTab, expenseToPrefill, setExpenseToPrefill } = usePlannerUi();
   const [showExpensePanel, setShowExpensePanel] = useState(false);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const panelOpen = showExpensePanel || Boolean(expenseToPrefill);

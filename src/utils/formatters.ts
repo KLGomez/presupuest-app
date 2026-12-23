@@ -1,4 +1,4 @@
-export const formatCurrency = (amount) => {
+export const formatCurrency = (amount: number): string => {
   return new Intl.NumberFormat('es-AR', {
     style: 'currency',
     currency: 'ARS',
@@ -7,7 +7,7 @@ export const formatCurrency = (amount) => {
   }).format(amount);
 };
 
-export const formatDate = (dateString) => {
+export const formatDate = (dateString?: string | null): string => {
   if (!dateString) return '';
   const date = new Date(dateString + 'T00:00:00'); // Ensure local time
   return new Intl.DateTimeFormat('es-AR', {
@@ -16,7 +16,7 @@ export const formatDate = (dateString) => {
   }).format(date);
 };
 
-export const getMonthYearKey = (date) => {
+export const getMonthYearKey = (date: Date | string | number): string => {
   const d = new Date(date);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };

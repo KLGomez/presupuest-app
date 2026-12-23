@@ -1,8 +1,8 @@
 import { LayoutDashboard, FileText, Calendar, ChartColumn, Plus } from 'lucide-react';
-import { usePlanner } from '../context/PlannerContext';
+import { usePlannerUi } from '../context/PlannerContext';
 
 const BottomNav = ({ onOpenNewExpense }) => {
-  const { activeTab, setActiveTab } = usePlanner();
+  const { activeTab, setActiveTab } = usePlannerUi();
 
   const handleTabChange = (tabId) => {
     setActiveTab(tabId);

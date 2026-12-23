@@ -1,12 +1,94 @@
-import { balances, lastDate, readMonth, savingsPortion, shiftMonth, totals } from './planner.js'
-import { expensePaymentParts, PAYMENT_METHODS } from './constants.js'
-import { getMonthYearKey } from './formatters.js'
-import { summarize } from './reports.js'
+import { balances, lastDate, readMonth, savingsPortion, shiftMonth, totals } from './planner.ts'
+import { expensePaymentParts, PAYMENT_METHODS } from './constants.ts'
+import { getMonthYearKey } from './formatters.ts'
+import { summarize } from './reports.ts'
+import type { Category, MonthData, StorageAdapter } from '../types/planner.ts'
+import type {
+    BiCurrentSnapshot,
+    BiFutureCommitments,
+    BiFutureMonthEntry,
+    BiHabits,
+    BiHealth,
+    BiInsight,
+    BiPace,
+    BiSnapshot,
+    InsightSeverity,
+    MonthSummary,
+    WhatIfInput,
+    WhatIfResult,
+} from '../types/analytics.ts'
 
-const toCents = value => Math.round((Number(value) || 0) * 100)
-const fromCents = value => Math.round(value) / 100
+const toCents = (value: unknown): number => Math.round((Number(value) || 0) * 100)
+const fromCents = (value: number): number => Math.round(value) / 100
 
-const WEEKDAYS_ORDER = [
+interface WeekdayMeta {
+    id: number
+    label: string
+    short: string
+}
+
+interface SafeReadEntry {
+    key: string
+    state: 'ok' | 'Sin datos' | 'Error de lectura'
+    data: MonthData | null
+}
+
+interface IsoDateParts {
+    year: number
+    month: number
+    day: number
+}
+
+interface SequenceProgress {
+    current: number
+    total: number
+}
+
+interface HistoryWithData extends MonthSummary {
+    key: string
+    data: MonthData
+}
+
+interface CardAccumulator {
+    name: string
+    cents: number
+    count: number
+}
+
+interface PaymentAccumulator {
+    label: string
+    cents: number
+    count: number
+}
+
+interface WeekdayAccumulator extends WeekdayMeta {
+    cents: number
+    count: number
+}
+
+interface ConceptAccumulator {
+    cents: number
+    count: number
+    labels: Map<string, number>
+}
+
+interface AuthorAccumulator {
+    name: string
+    cents: number
+    count: number
+}
+
+interface BuildInsightsParams {
+    current: BiCurrentSnapshot
+    currentData: MonthData | null
+    history: HistoryWithData[]
+    categories: ReadonlyArray<Category>
+    pace: BiPace
+    futureCommitments: BiFutureCommitments
+    habits: BiHabits
+}
+
+const WEEKDAYS_ORDER: ReadonlyArray<WeekdayMeta> = [
     { id: 1, label: 'Lunes', short: 'Lun' },
     { id: 2, label: 'Martes', short: 'Mar' },
     { id: 3, label: 'Miércoles', short: 'Mié' },
@@ -16,11 +98,11 @@ const WEEKDAYS_ORDER = [
     { id: 0, label: 'Domingo', short: 'Dom' },
 ]
 
-const MONTH_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+const MONTH_SHORT: ReadonlyArray<string> = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
 
-const SEVERITY_RANK = { alert: 0, warning: 1, info: 2, positive: 3 }
+const SEVERITY_RANK: Record<InsightSeverity, number> = { alert: 0, warning: 1, info: 2, positive: 3 }
 
-function normalizeText(value = '') {
+function normalizeText(value: string = ''): string {
     return String(value)
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
@@ -29,7 +111,7 @@ function normalizeText(value = '') {
         .trim()
 }
 
-function safeRead(db, key) {
+function safeRead(db: StorageAdapter, key: string): SafeReadEntry {
     try {
         const { raw, data } = readMonth(db, key)
         if (raw === null || !data) return { key, state: 'Sin datos', data: null }
@@ -39,13 +121,13 @@ function safeRead(db, key) {
     }
 }
 
-function parseIsoParts(isoDate) {
+function parseIsoParts(isoDate?: string | null): IsoDateParts | null {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoDate || ''))
     if (!match) return null
     return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) }
 }
 
-function parseSequenceProgress(sequence) {
+function parseSequenceProgress(sequence?: string | null): SequenceProgress | null {
     const match = /(\d+)\s*\/\s*(\d+)/.exec(String(sequence || ''))
     if (!match) return null
     const current = Number(match[1])
@@ -54,19 +136,19 @@ function parseSequenceProgress(sequence) {
     return { current, total }
 }
 
-export function formatMonthShort(monthKey) {
+export function formatMonthShort(monthKey?: string | null): string {
     const match = /^(\d{4})-(\d{2})$/.exec(String(monthKey || ''))
     if (!match) return String(monthKey || '')
     const monthIndex = Number(match[2]) - 1
     return `${MONTH_SHORT[monthIndex] || match[2]} ${match[1].slice(2)}`
 }
 
-function roundPct(value) {
+function roundPct(value: number): number | null {
     if (!Number.isFinite(value)) return null
     return Math.round(value * 1000) / 10
 }
 
-function computeHealth(current, data) {
+function computeHealth(current: BiCurrentSnapshot, data: MonthData | null): BiHealth {
     const hasActivity = Boolean(
         current.hasData && (current.income > 0 || current.spending > 0 || current.savings > 0 || current.pending > 0),
     )
@@ -92,7 +174,7 @@ function computeHealth(current, data) {
     let budgetNote = 'Sin presupuestos cargados'
     let exceededCategories = 0
     if (budgetEntries.length > 0) {
-        const spentByCat = new Map()
+        const spentByCat = new Map<string, number>()
         for (const expense of data.expenses) {
             const id = expense.categoryId
             spentByCat.set(id, (spentByCat.get(id) || 0) + toCents(expense.amount))
@@ -126,7 +208,13 @@ function computeHealth(current, data) {
     else commitmentsScore = Math.round(((0.65 - committedRatio) / 0.40) * 25)
 
     const total = Math.max(0, Math.min(100, savingsScore + cashflowScore + budgetScore + commitmentsScore))
-    const grade = total >= 80 ? 'Excelente' : total >= 60 ? 'Saludable' : total >= 40 ? 'Atención' : 'Crítico'
+    const grade: BiHealth['grade'] = total >= 80
+        ? 'Excelente'
+        : total >= 60
+            ? 'Saludable'
+            : total >= 40
+                ? 'Atención'
+                : 'Crítico'
 
     return {
         score: total,
@@ -167,11 +255,11 @@ function computeHealth(current, data) {
     }
 }
 
-function buildFutureCommitments(db, selectedMonth) {
-    const months = []
+function buildFutureCommitments(db: StorageAdapter, selectedMonth: string): BiFutureCommitments {
+    const months: BiFutureMonthEntry[] = []
     let totalNext6Cents = 0
-    let peakMonth = null
-    const endingSoon = []
+    let peakMonth: BiFutureCommitments['peakMonth'] = null
+    const endingSoon: BiFutureCommitments['endingSoon'] = []
 
     for (let offset = 1; offset <= 6; offset += 1) {
         const key = shiftMonth(selectedMonth, offset)
@@ -192,7 +280,7 @@ function buildFutureCommitments(db, selectedMonth) {
         const pendingBills = (entry.data.maturities || []).filter(m => m.status === 'pending')
         let installmentsCents = 0
         let otherCents = 0
-        const cardsMap = new Map()
+        const cardsMap = new Map<string, CardAccumulator>()
 
         for (const bill of pendingBills) {
             const amountCents = toCents(bill.amount)
@@ -223,7 +311,7 @@ function buildFutureCommitments(db, selectedMonth) {
 
         const totalCents = installmentsCents + otherCents
         totalNext6Cents += totalCents
-        const row = {
+        const row: BiFutureMonthEntry = {
             key,
             state: 'ok',
             total: fromCents(totalCents),
@@ -250,7 +338,7 @@ function buildFutureCommitments(db, selectedMonth) {
     }
 }
 
-function buildHabits(data, spendingTotal) {
+function buildHabits(data: MonthData | null, spendingTotal: number): BiHabits {
     const emptyWeek = WEEKDAYS_ORDER.map(d => ({ ...d, amount: 0, count: 0, share: 0 }))
     const spendingCents = toCents(spendingTotal)
     const threshold = spendingTotal > 0
@@ -269,10 +357,12 @@ function buildHabits(data, spendingTotal) {
     }
 
     const nonSavings = (data.expenses || []).filter(e => e.type !== 'savings')
-    const paymentMap = new Map()
-    const weekdayMap = new Map(WEEKDAYS_ORDER.map(d => [d.id, { ...d, cents: 0, count: 0 }]))
-    const conceptMap = new Map()
-    const authorMap = new Map()
+    const paymentMap = new Map<string, PaymentAccumulator>()
+    const weekdayMap = new Map<number, WeekdayAccumulator>(
+        WEEKDAYS_ORDER.map(d => [d.id, { ...d, cents: 0, count: 0 }]),
+    )
+    const conceptMap = new Map<string, ConceptAccumulator>()
+    const authorMap = new Map<string, AuthorAccumulator>()
     let hasAuthor = false
 
     let smallCount = 0
@@ -303,7 +393,7 @@ function buildHabits(data, spendingTotal) {
 
         const norm = normalizeText(expense.description)
         if (norm) {
-            const cEntry = conceptMap.get(norm) || { cents: 0, count: 0, labels: new Map() }
+            const cEntry = conceptMap.get(norm) || { cents: 0, count: 0, labels: new Map<string, number>() }
             cEntry.cents += amountCents
             cEntry.count += 1
             const rawLabel = String(expense.description || '').trim()
@@ -324,7 +414,7 @@ function buildHabits(data, spendingTotal) {
         authorMap.set(author, aEntry)
     }
 
-    const totalShare = centsValue => (spendingCents > 0 ? centsValue / spendingCents : 0)
+    const totalShare = (centsValue: number): number => (spendingCents > 0 ? centsValue / spendingCents : 0)
 
     const byPaymentMethod = [...paymentMap.values()]
         .map(item => ({
@@ -336,7 +426,7 @@ function buildHabits(data, spendingTotal) {
         .sort((a, b) => b.amount - a.amount || b.count - a.count)
 
     const byWeekday = WEEKDAYS_ORDER.map(day => {
-        const entry = weekdayMap.get(day.id)
+        const entry = weekdayMap.get(day.id) ?? { cents: 0, count: 0 }
         return {
             id: day.id,
             label: day.label,
@@ -347,7 +437,7 @@ function buildHabits(data, spendingTotal) {
         }
     })
 
-    let peakDay = null
+    let peakDay: BiHabits['peakDay'] = null
     for (const day of byWeekday) {
         if (day.amount > 0 && (!peakDay || day.amount > peakDay.amount)) {
             peakDay = { id: day.id, label: day.label, amount: day.amount, count: day.count }
@@ -400,17 +490,25 @@ function buildHabits(data, spendingTotal) {
     }
 }
 
-function formatMoneyInline(value) {
+function formatMoneyInline(value: unknown): string {
     const abs = Math.abs(Number(value) || 0)
     return '$' + Math.round(abs).toLocaleString('es-AR')
 }
 
-function buildInsights({ current, currentData, history, categories, pace, futureCommitments, habits }) {
-    const insights = []
+function buildInsights({
+    current,
+    currentData,
+    history,
+    categories,
+    pace,
+    futureCommitments,
+    habits,
+}: BuildInsightsParams): BiInsight[] {
+    const insights: BiInsight[] = []
     if (!current.hasData || !currentData) return insights
 
     const categoryNames = new Map((categories || []).map(c => [c.id, c.name]))
-    const currentByCat = new Map()
+    const currentByCat = new Map<string, number>()
     for (const expense of currentData.expenses || []) {
         currentByCat.set(expense.categoryId, (currentByCat.get(expense.categoryId) || 0) + toCents(expense.amount))
     }
@@ -432,9 +530,9 @@ function buildInsights({ current, currentData, history, categories, pace, future
     }
 
     if (history.length > 0) {
-        const histSums = new Map()
+        const histSums = new Map<string, number>()
         for (const hMonth of history) {
-            const seen = new Map()
+            const seen = new Map<string, number>()
             for (const expense of hMonth.data.expenses || []) {
                 if (expense.type === 'savings') continue
                 seen.set(expense.categoryId, (seen.get(expense.categoryId) || 0) + toCents(expense.amount))
@@ -444,7 +542,7 @@ function buildInsights({ current, currentData, history, categories, pace, future
             }
         }
 
-        const currentSpendingByCat = new Map()
+        const currentSpendingByCat = new Map<string, number>()
         for (const expense of currentData.expenses || []) {
             if (expense.type === 'savings') continue
             currentSpendingByCat.set(expense.categoryId, (currentSpendingByCat.get(expense.categoryId) || 0) + toCents(expense.amount))
@@ -513,7 +611,12 @@ function buildInsights({ current, currentData, history, categories, pace, future
         .slice(0, 6)
 }
 
-export function buildBiSnapshot(db, selectedMonth, categories = [], now = new Date()) {
+export function buildBiSnapshot(
+    db: StorageAdapter,
+    selectedMonth: string,
+    categories: ReadonlyArray<Category> = [],
+    now: Date = new Date(),
+): BiSnapshot {
     const currentEntry = safeRead(db, selectedMonth)
     const todayKey = getMonthYearKey(now)
     const daysInMonth = Number(lastDate(selectedMonth).slice(-2))
@@ -521,7 +624,7 @@ export function buildBiSnapshot(db, selectedMonth, categories = [], now = new Da
         ? Math.max(1, Math.min(daysInMonth, now.getDate()))
         : daysInMonth
 
-    let current = {
+    let current: BiCurrentSnapshot = {
         key: selectedMonth,
         hasData: false,
         state: currentEntry.state,
@@ -554,8 +657,8 @@ export function buildBiSnapshot(db, selectedMonth, categories = [], now = new Da
     }
 
     const prevMonthKey = shiftMonth(selectedMonth, -1)
-    let prevMonthEntry = null
-    const history = []
+    let prevMonthEntry: SafeReadEntry | null = null
+    const history: HistoryWithData[] = []
     for (let offset = 1; offset <= 6 && history.length < 3; offset += 1) {
         const key = shiftMonth(selectedMonth, -offset)
         const entry = safeRead(db, key)
@@ -585,7 +688,7 @@ export function buildBiSnapshot(db, selectedMonth, categories = [], now = new Da
             .reduce((sum, e) => sum + toCents(e.amount), 0)
         : 0
 
-    const pace = {
+    const pace: BiPace = {
         prevMonthKey,
         momSpendingDelta,
         momSpendingPct,
@@ -624,7 +727,7 @@ export function buildBiSnapshot(db, selectedMonth, categories = [], now = new Da
     }
 }
 
-export function simulateWhatIf(snapshot, scenario = {}) {
+export function simulateWhatIf(snapshot: BiSnapshot, scenario: WhatIfInput = {}): WhatIfResult {
     const rawAmount = Number(scenario.amount)
     const amount = Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : 0
     const rawInstallments = Math.round(Number(scenario.installments) || 1)
@@ -642,7 +745,7 @@ export function simulateWhatIf(snapshot, scenario = {}) {
     const currentProjectedCents = toCents(snapshot?.current?.projected || 0)
     const futureMonths = snapshot?.futureCommitments?.months || []
 
-    const months = []
+    const months: WhatIfResult['months'] = []
     let negativeMonths = 0
     let minBalanceCents = Infinity
 
@@ -674,7 +777,7 @@ export function simulateWhatIf(snapshot, scenario = {}) {
     const firstInstallment = installments > 0 ? fromCents(baseInstallmentCents + (remainderCents > 0 ? 1 : 0)) : 0
     const referenceIncome = fromCents(referenceIncomeCents)
 
-    let verdict = 'Viable'
+    let verdict: WhatIfResult['verdict'] = 'Viable'
     if (negativeMonths > 0) verdict = 'Riesgo de déficit'
     else if (referenceIncome > 0 && minBalance < referenceIncome * 0.10) verdict = 'Ajustado'
     else if (referenceIncome === 0 && amount > 0 && minBalance === 0) verdict = 'Ajustado'

@@ -63,6 +63,15 @@ export default function AccountBanners({
         </div>}
         {db && status==='Conflicto' && <div role="alert" className="max-w-7xl mx-auto p-3">
             Hay cambios en otro dispositivo. Descargá una copia antes de elegir qué versión conservar.
+            {Array.isArray(db.conflicts) && db.conflicts.length > 0 && (
+                <ul className="mt-1.5 text-xs space-y-0.5 list-disc pl-5">
+                    {db.conflicts.map((c, idx) => (
+                        <li key={`${c.key}-${idx}`}>
+                            <strong>{c.label}:</strong> {c.reason}
+                        </li>
+                    ))}
+                </ul>
+            )}
             {['remote','local'].map(choice=><button key={choice} className={button} onClick={async()=>{
                 const ok = await confirm({
                     title: 'Resolver conflicto',

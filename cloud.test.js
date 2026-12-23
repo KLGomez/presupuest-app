@@ -36,6 +36,7 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
     await db.exec(readFileSync('supabase/migrations/20261218181500_email_due_notifications.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261221000000_email_due_hardening.sql','utf8'))
     await db.exec(readFileSync('supabase/migrations/20261221120000_ai_quota.sql','utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261223120000_space_entries_partitioning.sql','utf8'))
     await db.exec('set role anon')
     await assert.rejects(rows('select * from planner_spaces'))
     await db.exec('set role authenticated')
@@ -210,9 +211,10 @@ test('PostgreSQL separa titulares, familiares y terceros y conserva versiones', 
 })
 
 import {buildDueReminderEmail,buildTestReminderEmail,escapeHtml,groupNotificationsByUser} from './api/_email.js'
-import {clearAccountDrafts,spaceStore,upcoming} from './src/utils/sync.js'
-import {authProviderLabel,buildInviteUrl,clearPendingInvite,displayAccountName,friendlyUserName,googleOAuthOptions,hasLocalPlannerData,readInviteTokenFromUrl,readOAuthCallbackError,readPendingInvite,resolveDefaultSpace,savePendingInvite,shortAuthorName,spaceDisplayLabel,userInitials} from './src/utils/auth.js'
-import {backup,readMonth,saveMonth} from './src/utils/planner.js'
+import {mergeEntriesDetailed} from './src/utils/merge.ts'
+import {clearAccountDrafts,spaceStore,tryMergeEntries,upcoming} from './src/utils/sync.ts'
+import {authProviderLabel,buildInviteUrl,clearPendingInvite,displayAccountName,friendlyUserName,googleOAuthOptions,hasLocalPlannerData,readInviteTokenFromUrl,readOAuthCallbackError,readPendingInvite,resolveDefaultSpace,savePendingInvite,shortAuthorName,spaceDisplayLabel,userInitials} from './src/utils/auth.ts'
+import {backup,editExpense,readMonth,register,removeExpense,saveMonth} from './src/utils/planner.ts'
 
 function fixture() {
     const entries = new Map()
@@ -544,7 +546,7 @@ import {
     loadReminderPrefs,
     shouldTriggerDueReminder,
     shouldTriggerExpenseReminder,
-} from './src/utils/reminders.js'
+} from './src/utils/reminders.ts'
 import {
     INSTALL_DISMISS_DAYS,
     INSTALL_DISMISS_KEY,
@@ -553,7 +555,7 @@ import {
     isInstallPromptDismissed,
     isStandaloneApp,
     shouldShowInstallPopup,
-} from './src/utils/pwa.js'
+} from './src/utils/pwa.ts'
 
 test('upcoming respeta la ventana configurable de días (0, 1, 5 y 7)', () => {
     const db = {
@@ -642,4 +644,910 @@ test('helpers de instalación PWA detectan modo standalone, plataforma y cooldow
     assert.equal(shouldShowInstallPopup({ isInstalled: false, canPrompt: false, platform: 'ios', dismissed: false }), true)
     assert.equal(shouldShowInstallPopup({ isInstalled: false, canPrompt: false, platform: 'desktop', dismissed: false }), false)
     assert.equal(shouldShowInstallPopup({ isInstalled: false, canPrompt: true, platform: 'android', dismissed: true }), false)
+})
+
+function seededFixture(entries = {}) {
+    const map = new Map()
+    const storage = {
+        getItem: key => map.get(key) ?? null,
+        setItem: (key, value) => map.set(key, value),
+        removeItem: key => map.delete(key),
+    }
+    const remote = { id: 'family', revision: 1, payload: structuredClone({ version: 1, entries }) }
+    const api = {
+        read: async () => structuredClone(remote),
+        async update(id, rev, fields) {
+            if (rev !== remote.revision) return null
+            remote.payload = structuredClone(fields.payload)
+            return { revision: ++remote.revision }
+        },
+    }
+    const open = userId => spaceStore(storage, userId, structuredClone(remote))
+    return { storage, api, remote, open }
+}
+
+function baseMonth(monthKey = '2026-12', overrides = {}) {
+    return {
+        monthKey,
+        income: 100000,
+        budgets: { food: 20000 },
+        expenses: [
+            { id: 'e-base', amount: 1500, description: 'Café base', date: monthKey + '-01', categoryId: 'food', type: 'want' },
+        ],
+        maturities: [],
+        incomes: [],
+        goals: [],
+        ...overrides,
+    }
+}
+
+test('merge concurrente en mismo mes existente y nuevo combina gastos sin conflictos', async () => {
+    // Mismo mes existente
+    const existing = seededFixture({ 'planner-2026-12': baseMonth('2026-12') })
+    const a1 = existing.open('a')
+    const b1 = existing.open('b')
+
+    const snapA1 = readMonth(a1, '2026-12')
+    saveMonth(a1, snapA1, register(snapA1.data, {
+        amount: 3200,
+        description: 'Supermercado A',
+        date: '2026-12-05',
+        categoryId: 'food',
+        type: 'need',
+    }))
+
+    const snapB1 = readMonth(b1, '2026-12')
+    saveMonth(b1, snapB1, register(snapB1.data, {
+        amount: 4500,
+        description: 'Farmacia B',
+        date: '2026-12-06',
+        categoryId: 'food',
+        type: 'need',
+    }))
+
+    await a1.sync(existing.api)
+    await b1.sync(existing.api)
+    assert.equal(b1.dirty, false)
+    assert.equal(b1.statusCode, 'synced')
+    assert.equal(b1.conflicts.length, 0)
+    assert.equal(existing.remote.revision, 3)
+    const mergedExisting = existing.remote.payload.entries['planner-2026-12'].expenses.map(e => e.description)
+    assert.ok(mergedExisting.includes('Café base'))
+    assert.ok(mergedExisting.includes('Supermercado A'))
+    assert.ok(mergedExisting.includes('Farmacia B'))
+    assert.equal(mergedExisting.length, 3)
+
+    // Mes nuevo (baseVal === null)
+    const fresh = seededFixture({})
+    const a2 = fresh.open('a')
+    const b2 = fresh.open('b')
+
+    const snapA2 = readMonth(a2, '2027-01')
+    saveMonth(a2, snapA2, register(snapA2.data, {
+        amount: 1200,
+        description: 'Gasto enero A',
+        date: '2027-01-02',
+        categoryId: 'food',
+        type: 'need',
+    }))
+
+    const snapB2 = readMonth(b2, '2027-01')
+    saveMonth(b2, snapB2, register(snapB2.data, {
+        amount: 2400,
+        description: 'Gasto enero B',
+        date: '2027-01-03',
+        categoryId: 'food',
+        type: 'want',
+    }))
+
+    await a2.sync(fresh.api)
+    await b2.sync(fresh.api)
+    assert.equal(b2.dirty, false)
+    assert.equal(b2.statusCode, 'synced')
+    assert.equal(b2.conflicts.length, 0)
+    const mergedNew = fresh.remote.payload.entries['planner-2027-01'].expenses.map(e => e.description)
+    assert.ok(mergedNew.includes('Gasto enero A'))
+    assert.ok(mergedNew.includes('Gasto enero B'))
+    assert.equal(mergedNew.length, 2)
+})
+
+test('merge concurrente preserva vínculo maturityId <-> expenseId, presupuesto, edición y borrado en el mismo mes', async () => {
+    // Pago de vencimiento + gasto nuevo + presupuesto en otra categoría
+    const fx1 = seededFixture({
+        'planner-2026-12': baseMonth('2026-12', {
+            maturities: [
+                { id: 'm-luz', service: 'Luz', amount: 15000, date: '2026-12-10', status: 'pending' },
+            ],
+        }),
+    })
+    const a1 = fx1.open('a')
+    const b1 = fx1.open('b')
+
+    const snapA1 = readMonth(a1, '2026-12')
+    saveMonth(a1, snapA1, register(snapA1.data, {
+        amount: 15000,
+        description: 'Pago Luz',
+        date: '2026-12-10',
+        categoryId: 'services',
+        type: 'need',
+        maturityId: 'm-luz',
+    }))
+
+    const snapB1 = readMonth(b1, '2026-12')
+    const b1WithExpense = register(snapB1.data, {
+        amount: 800,
+        description: 'Kiosco B',
+        date: '2026-12-11',
+        categoryId: 'food',
+        type: 'want',
+    })
+    saveMonth(b1, snapB1, {
+        ...b1WithExpense,
+        budgets: { ...b1WithExpense.budgets, services: 18000 },
+    })
+
+    await a1.sync(fx1.api)
+    await b1.sync(fx1.api)
+    assert.equal(b1.dirty, false)
+    assert.equal(b1.statusCode, 'synced')
+    assert.equal(b1.conflicts.length, 0)
+
+    const merged1 = fx1.remote.payload.entries['planner-2026-12']
+    const paidMaturity = merged1.maturities.find(m => m.id === 'm-luz')
+    assert.equal(paidMaturity.status, 'paid')
+    assert.ok(paidMaturity.expenseId)
+    const linkedExpense = merged1.expenses.find(e => e.id === paidMaturity.expenseId)
+    assert.ok(linkedExpense)
+    assert.equal(linkedExpense.maturityId, 'm-luz')
+    assert.ok(merged1.expenses.some(e => e.description === 'Kiosco B'))
+    assert.deepEqual(merged1.budgets, { food: 20000, services: 18000 })
+
+    // Edición de un gasto + borrado de otro gasto en el mismo mes
+    const fx2 = seededFixture({
+        'planner-2026-12': baseMonth('2026-12', {
+            expenses: [
+                { id: 'e-1', amount: 1000, description: 'Almuerzo', date: '2026-12-02', categoryId: 'food', type: 'need' },
+                { id: 'e-2', amount: 500, description: 'Snack', date: '2026-12-03', categoryId: 'food', type: 'want' },
+            ],
+        }),
+    })
+    const a2 = fx2.open('a')
+    const b2 = fx2.open('b')
+
+    const snapA2 = readMonth(a2, '2026-12')
+    saveMonth(a2, snapA2, editExpense(snapA2.data, 'e-1', {
+        amount: 1750,
+        description: 'Almuerzo editado',
+        date: '2026-12-02',
+        categoryId: 'food',
+        type: 'need',
+    }))
+
+    const snapB2 = readMonth(b2, '2026-12')
+    saveMonth(b2, snapB2, removeExpense(snapB2.data, 'e-2'))
+
+    await a2.sync(fx2.api)
+    await b2.sync(fx2.api)
+    assert.equal(b2.dirty, false)
+    assert.equal(b2.statusCode, 'synced')
+    assert.equal(b2.conflicts.length, 0)
+    const merged2 = fx2.remote.payload.entries['planner-2026-12'].expenses
+    assert.equal(merged2.length, 1)
+    assert.equal(merged2[0].id, 'e-1')
+    assert.equal(merged2[0].amount, 1750)
+    assert.equal(merged2[0].description, 'Almuerzo editado')
+})
+
+test('merge concurrente de catálogos planner-categories y planner-cards conserva ambos cambios', async () => {
+    const fx = seededFixture({
+        'planner-categories': [
+            { id: 'c1', name: 'Comida', color: '#10b981' },
+            { id: 'c2', name: 'Hogar', color: '#3b82f6' },
+        ],
+        'planner-cards': ['Visa'],
+    })
+    const a = fx.open('a')
+    const b = fx.open('b')
+
+    // A edita una categoría existente y agrega 'Master'
+    a.setItem('planner-categories', JSON.stringify([
+        { id: 'c1', name: 'Alimentación', color: '#059669' },
+        { id: 'c2', name: 'Hogar', color: '#3b82f6' },
+    ]))
+    a.setItem('planner-cards', JSON.stringify(['Visa', 'Master']))
+
+    // B agrega una nueva categoría y agrega 'Amex'
+    b.setItem('planner-categories', JSON.stringify([
+        { id: 'c1', name: 'Comida', color: '#10b981' },
+        { id: 'c2', name: 'Hogar', color: '#3b82f6' },
+        { id: 'c3', name: 'Salud', color: '#ef4444' },
+    ]))
+    b.setItem('planner-cards', JSON.stringify(['Visa', 'Amex']))
+
+    await a.sync(fx.api)
+    await b.sync(fx.api)
+    assert.equal(b.dirty, false)
+    assert.equal(b.statusCode, 'synced')
+    assert.equal(b.conflicts.length, 0)
+
+    const mergedCats = fx.remote.payload.entries['planner-categories']
+    assert.equal(mergedCats.length, 3)
+    assert.deepEqual(mergedCats.find(c => c.id === 'c1'), { id: 'c1', name: 'Alimentación', color: '#059669' })
+    assert.deepEqual(mergedCats.find(c => c.id === 'c2'), { id: 'c2', name: 'Hogar', color: '#3b82f6' })
+    assert.deepEqual(mergedCats.find(c => c.id === 'c3'), { id: 'c3', name: 'Salud', color: '#ef4444' })
+
+    const mergedCards = fx.remote.payload.entries['planner-cards']
+    assert.equal(mergedCards.length, 3)
+    assert.ok(mergedCards.includes('Visa'))
+    assert.ok(mergedCards.includes('Master'))
+    assert.ok(mergedCards.includes('Amex'))
+})
+
+test('conflictos concurrentes reales detienen el merge con statusCode conflict y detalle', async () => {
+    // 1. Ambos editan el mismo gasto con montos distintos
+    {
+        const fx = seededFixture({ 'planner-2026-12': baseMonth('2026-12') })
+        const a = fx.open('a')
+        const b = fx.open('b')
+        const snapA = readMonth(a, '2026-12')
+        saveMonth(a, snapA, editExpense(snapA.data, 'e-base', {
+            amount: 2000, description: 'Café base', date: '2026-12-01', categoryId: 'food', type: 'want',
+        }))
+        const snapB = readMonth(b, '2026-12')
+        saveMonth(b, snapB, editExpense(snapB.data, 'e-base', {
+            amount: 2500, description: 'Café base', date: '2026-12-01', categoryId: 'food', type: 'want',
+        }))
+        await a.sync(fx.api)
+        await b.sync(fx.api)
+        assert.equal(b.statusCode, 'conflict')
+        assert.equal(b.dirty, true)
+        assert.ok(b.conflicts.length > 0)
+        assert.equal(b.conflicts[0].key, 'planner-2026-12')
+    }
+
+    // 2. Ambos pagan el mismo vencimiento al mismo tiempo (sin doble pago)
+    {
+        const fx = seededFixture({
+            'planner-2026-12': baseMonth('2026-12', {
+                maturities: [{ id: 'm-luz', service: 'Luz', amount: 15000, date: '2026-12-10', status: 'pending' }],
+            }),
+        })
+        const a = fx.open('a')
+        const b = fx.open('b')
+        const snapA = readMonth(a, '2026-12')
+        saveMonth(a, snapA, register(snapA.data, {
+            amount: 15000, description: 'Pago Luz A', date: '2026-12-10', categoryId: 'services', type: 'need', maturityId: 'm-luz',
+        }))
+        const snapB = readMonth(b, '2026-12')
+        saveMonth(b, snapB, register(snapB.data, {
+            amount: 15000, description: 'Pago Luz B', date: '2026-12-10', categoryId: 'services', type: 'need', maturityId: 'm-luz',
+        }))
+        await a.sync(fx.api)
+        await b.sync(fx.api)
+        assert.equal(b.statusCode, 'conflict')
+        assert.equal(b.dirty, true)
+        assert.ok(b.conflicts.length > 0)
+        assert.equal(b.conflicts[0].key, 'planner-2026-12')
+        assert.equal(fx.remote.payload.entries['planner-2026-12'].expenses.filter(e => e.maturityId === 'm-luz').length, 1)
+    }
+
+    // 3. Ambos cambian el ingreso base a valores distintos
+    {
+        const fx = seededFixture({ 'planner-2026-12': baseMonth('2026-12') })
+        const a = fx.open('a')
+        const b = fx.open('b')
+        const snapA = readMonth(a, '2026-12')
+        saveMonth(a, snapA, { ...snapA.data, income: 120000 })
+        const snapB = readMonth(b, '2026-12')
+        saveMonth(b, snapB, { ...snapB.data, income: 135000 })
+        await a.sync(fx.api)
+        await b.sync(fx.api)
+        assert.equal(b.statusCode, 'conflict')
+        assert.equal(b.dirty, true)
+        assert.ok(b.conflicts.length > 0)
+        assert.match(b.conflicts[0].reason, /ingreso base/)
+    }
+
+    // 4. Ambos cambian el presupuesto de la misma categoría a valores distintos
+    {
+        const fx = seededFixture({ 'planner-2026-12': baseMonth('2026-12') })
+        const a = fx.open('a')
+        const b = fx.open('b')
+        const snapA = readMonth(a, '2026-12')
+        saveMonth(a, snapA, { ...snapA.data, budgets: { food: 25000 } })
+        const snapB = readMonth(b, '2026-12')
+        saveMonth(b, snapB, { ...snapB.data, budgets: { food: 30000 } })
+        await a.sync(fx.api)
+        await b.sync(fx.api)
+        assert.equal(b.statusCode, 'conflict')
+        assert.equal(b.dirty, true)
+        assert.ok(b.conflicts.length > 0)
+        assert.match(b.conflicts[0].reason, /presupuestos/)
+    }
+
+    // 5. Invariante rota: A elimina una meta mientras B agrega ahorro vinculado a ese goalId
+    {
+        const fx = seededFixture({
+            'planner-2026-12': baseMonth('2026-12', {
+                goals: [{ id: 'g-viaje', name: 'Viaje', amount: 50000 }],
+            }),
+        })
+        const a = fx.open('a')
+        const b = fx.open('b')
+        const snapA = readMonth(a, '2026-12')
+        saveMonth(a, snapA, { ...snapA.data, goals: [] })
+        const snapB = readMonth(b, '2026-12')
+        saveMonth(b, snapB, register(snapB.data, {
+            amount: 5000,
+            description: 'Aporte viaje',
+            date: '2026-12-12',
+            categoryId: 'savings',
+            type: 'savings',
+            goalId: 'g-viaje',
+        }))
+        await a.sync(fx.api)
+        await b.sync(fx.api)
+        assert.equal(b.statusCode, 'conflict')
+        assert.equal(b.dirty, true)
+        assert.ok(b.conflicts.length > 0)
+        assert.equal(b.conflicts[0].key, '*')
+        assert.match(b.conflicts[0].reason, /vínculo/)
+    }
+
+    // 6. Categoría nueva con el mismo nombre case-insensitive en ambos dispositivos
+    {
+        const fx = seededFixture({
+            'planner-categories': [{ id: 'c1', name: 'Comida', color: '#10b981' }],
+        })
+        const a = fx.open('a')
+        const b = fx.open('b')
+        a.setItem('planner-categories', JSON.stringify([
+            { id: 'c1', name: 'Comida', color: '#10b981' },
+            { id: 'c-a', name: 'Mascotas', color: '#111111' },
+        ]))
+        b.setItem('planner-categories', JSON.stringify([
+            { id: 'c1', name: 'Comida', color: '#10b981' },
+            { id: 'c-b', name: 'mascotas', color: '#222222' },
+        ]))
+        await a.sync(fx.api)
+        await b.sync(fx.api)
+        assert.equal(b.statusCode, 'conflict')
+        assert.equal(b.dirty, true)
+        assert.ok(b.conflicts.length > 0)
+        assert.equal(b.conflicts[0].key, 'planner-categories')
+        assert.match(b.conflicts[0].reason, /mismo nombre/)
+    }
+})
+
+test('tryMergeEntries y mergeEntriesDetailed ignoran el orden de propiedades en objetos equivalentes', () => {
+    const baseMonthVal = {
+        monthKey: '2026-12',
+        income: 100000,
+        budgets: {},
+        expenses: [{ id: 'e1', amount: 100, description: 'Café', date: '2026-12-01', categoryId: 'c1', type: 'want' }],
+        maturities: [],
+        incomes: [],
+        goals: [],
+    }
+    const localEntries = {
+        'planner-2026-12': {
+            monthKey: '2026-12',
+            income: 100000,
+            budgets: { food: 5000 },
+            expenses: [{ type: 'want', categoryId: 'c1', date: '2026-12-01', description: 'Café', amount: 100, id: 'e1' }],
+            maturities: [],
+            incomes: [],
+            goals: [],
+        },
+    }
+    const remoteEntries = {
+        'planner-2026-12': {
+            goals: [],
+            incomes: [],
+            maturities: [],
+            expenses: [{ description: 'Café', id: 'e1', type: 'want', amount: 100, categoryId: 'c1', date: '2026-12-01' }],
+            budgets: { travel: 8000 },
+            income: 100000,
+            monthKey: '2026-12',
+        },
+    }
+    const base = { 'planner-2026-12': baseMonthVal }
+    const merged = tryMergeEntries(base, localEntries, remoteEntries)
+    assert.ok(merged)
+    assert.deepEqual(merged.entries['planner-2026-12'].budgets, { travel: 8000, food: 5000 })
+
+    const conflictingRemote = {
+        'planner-2026-12': {
+            ...remoteEntries['planner-2026-12'],
+            budgets: { food: 9000 },
+        },
+    }
+    const detailed = mergeEntriesDetailed(base, localEntries, conflictingRemote)
+    assert.equal(detailed.ok, false)
+    assert.equal(detailed.conflicts.length, 1)
+    assert.equal(detailed.conflicts[0].key, 'planner-2026-12')
+})
+
+async function createMigratedPglite(t) {
+    const db = new PGlite()
+    t.after(() => db.close())
+    const [owner, member, other] = Array.from({ length: 3 }, () => crypto.randomUUID())
+    const as = async (id, email = '') => {
+        await db.exec("select set_config('test.uid','" + id + "',false)")
+        await db.exec("select set_config('test.email','" + email + "',false)")
+    }
+    const rows = async sql => (await db.query(sql)).rows
+    await db.exec(`
+        create role anon;
+        create role authenticated;
+        create schema auth;
+        grant usage on schema auth to authenticated;
+        create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}'::jsonb);
+        insert into auth.users (id, email, raw_user_meta_data) values
+          ('${owner}', 'owner@gmail.com', '{"full_name":"Katherine Gomez"}'::jsonb),
+          ('${member}', 'ana.perez@gmail.com', '{}'::jsonb),
+          ('${other}', 'intruso@gmail.com', '{"name":"Intruso"}'::jsonb);
+        create function auth.uid() returns uuid language sql stable as $$
+          select current_setting('test.uid')::uuid
+        $$;
+        create function auth.jwt() returns jsonb language sql stable as $$
+          select jsonb_build_object('email', coalesce(current_setting('test.email', true), ''))
+        $$;
+    `)
+    await db.exec(readFileSync('supabase/migrations/20261216185348_planner_spaces.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261218140500_security_hardening.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261218164500_family_invites.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261218170500_member_profiles.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261218181500_email_due_notifications.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261221000000_email_due_hardening.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261221120000_ai_quota.sql', 'utf8'))
+    await db.exec(readFileSync('supabase/migrations/20261223120000_space_entries_partitioning.sql', 'utf8'))
+    return { db, owner, member, other, as, rows }
+}
+
+test('PGlite — planner_space_entries y RPCs delta (RLS, sync, read, replace, versiones y vencimientos)', async t => {
+    const { db, owner, member, other, as, rows } = await createMigratedPglite(t)
+
+    // Preparar espacio familiar y preferencias de correo
+    await db.exec('set role authenticated')
+    await as(owner, 'owner@gmail.com')
+    const spaceId = (await rows("insert into planner_spaces(kind) values ('family') returning id"))[0].id
+    await db.exec(`update planner_spaces set members = array['${member}'::uuid] where id = '${spaceId}'::uuid`)
+    await db.exec(`insert into public.notification_preferences(user_id, email_due_alerts, days_before, timezone) values ('${owner}', true, 3, 'America/Argentina/Buenos_Aires')`)
+    const initialRev = (await rows(`select revision from planner_spaces where id = '${spaceId}'::uuid`))[0].revision
+
+    // 1. anon bloqueado en planner_space_entries y en las 3 RPCs
+    await db.exec('set role anon')
+    await assert.rejects(rows('select * from public.planner_space_entries'))
+    await assert.rejects(rows(`select public.read_space_delta('${spaceId}'::uuid, -1)`))
+    await assert.rejects(rows(`select public.sync_space_entries('${spaceId}'::uuid, ${initialRev}, '{}'::jsonb, '{}'::text[])`))
+    await assert.rejects(rows(`select public.replace_space_entries('${spaceId}'::uuid, ${initialRev}, '{}'::jsonb)`))
+
+    // 2. other no ve filas de planner_space_entries, recibe null de read_space_delta y excepción en write RPCs
+    await db.exec('set role authenticated')
+    await as(other, 'intruso@gmail.com')
+    assert.equal((await rows(`select * from public.planner_space_entries where space_id = '${spaceId}'::uuid`)).length, 0)
+    assert.equal((await rows(`select public.read_space_delta('${spaceId}'::uuid, -1) as d`))[0].d, null)
+    await assert.rejects(rows(`select public.sync_space_entries('${spaceId}'::uuid, ${initialRev}, '{"planner-cards":["Hack"]}'::jsonb, '{}'::text[])`))
+    await assert.rejects(rows(`select public.replace_space_entries('${spaceId}'::uuid, ${initialRev}, '{"planner-cards":["Hack"]}'::jsonb)`))
+
+    // 3. authenticated (titular y miembro) NO puede hacer INSERT, UPDATE ni DELETE directo sobre planner_space_entries
+    for (const [uid, email] of [[owner, 'owner@gmail.com'], [member, 'ana.perez@gmail.com']]) {
+        await as(uid, email)
+        await assert.rejects(db.exec(`insert into public.planner_space_entries(space_id, entry_key, data) values ('${spaceId}'::uuid, 'planner-cards', '["Directo"]'::jsonb)`))
+        await assert.rejects(db.exec(`update public.planner_space_entries set data = '["Mod"]'::jsonb where space_id = '${spaceId}'::uuid`))
+        await assert.rejects(db.exec(`delete from public.planner_space_entries where space_id = '${spaceId}'::uuid`))
+    }
+
+    // 4. sync_space_entries: inserta entradas, avanza revision, vacía payload y marca entries_partitioned = true
+    await as(owner, 'owner@gmail.com')
+    const oct = { monthKey: '2026-10', income: 1000, budgets: {}, expenses: [], maturities: [], incomes: [], goals: [] }
+    const nov = { monthKey: '2026-11', income: 2000, budgets: {}, expenses: [], maturities: [], incomes: [], goals: [] }
+    const revAfterFirst = (await db.query(
+        'select public.sync_space_entries($1::uuid, $2::int, $3::jsonb, $4::text[]) as rev',
+        [spaceId, initialRev, JSON.stringify({ 'planner-cards': ['Visa'], 'planner-2026-10': oct, 'planner-2026-11': nov }), []],
+    )).rows[0].rev
+    assert.equal(revAfterFirst, initialRev + 1)
+
+    const spAfterFirst = (await rows(`select revision, payload, entries_partitioned from planner_spaces where id = '${spaceId}'::uuid`))[0]
+    assert.equal(spAfterFirst.revision, revAfterFirst)
+    assert.deepEqual(spAfterFirst.payload, { version: 1, entries: {} })
+    assert.equal(spAfterFirst.entries_partitioned, true)
+
+    // Primer snapshot guardado en planner_versions
+    const versions1 = await rows(`select revision, payload from planner_versions where space_id = '${spaceId}'::uuid order by revision desc`)
+    assert.equal(versions1.length, 1)
+    assert.equal(versions1[0].revision, initialRev)
+
+    // Revisión obsoleta devuelve null
+    const staleSync = (await db.query(
+        'select public.sync_space_entries($1::uuid, $2::int, $3::jsonb, $4::text[]) as rev',
+        [spaceId, initialRev, JSON.stringify({ 'planner-cards': ['Stale'] }), []],
+    )).rows[0].rev
+    assert.equal(staleSync, null)
+
+    // Validaciones: clave inválida, tipo incorrecto y entrada > 500 000 bytes
+    await assert.rejects(db.query(
+        'select public.sync_space_entries($1::uuid, $2::int, $3::jsonb, $4::text[])',
+        [spaceId, revAfterFirst, JSON.stringify({ malicioso: 123 }), []],
+    ))
+    await assert.rejects(db.query(
+        'select public.sync_space_entries($1::uuid, $2::int, $3::jsonb, $4::text[])',
+        [spaceId, revAfterFirst, JSON.stringify({ 'planner-2026-11': [] }), []],
+    ))
+    await assert.rejects(db.query(
+        'select public.sync_space_entries($1::uuid, $2::int, $3::jsonb, $4::text[])',
+        [spaceId, revAfterFirst, JSON.stringify({ 'planner-2026-11': { monthKey: '2026-11', blob: 'x'.repeat(500_010) } }), []],
+    ))
+
+    // Actualizar 2026-11 y eliminar 2026-10 dentro de la ventana de 30s (anti-ráfaga: NO duplica snapshot)
+    const novUpdated = { ...nov, income: 2500 }
+    await as(member, 'ana.perez@gmail.com')
+    const revAfterSecond = (await db.query(
+        'select public.sync_space_entries($1::uuid, $2::int, $3::jsonb, $4::text[]) as rev',
+        [spaceId, revAfterFirst, JSON.stringify({ 'planner-2026-11': novUpdated }), ['planner-2026-10']],
+    )).rows[0].rev
+    assert.equal(revAfterSecond, revAfterFirst + 1)
+
+    await as(owner, 'owner@gmail.com')
+    assert.equal((await rows(`select revision from planner_versions where space_id = '${spaceId}'::uuid`)).length, 1)
+
+    // Envejecer el snapshot > 30s y hacer otro sync sobre 2026-12: debe guardar snapshot previo reconstruido
+    await db.exec('reset role')
+    await db.exec(`update public.planner_versions set saved_at = now() - interval '31 seconds' where space_id = '${spaceId}'::uuid`)
+    await db.exec('set role authenticated')
+    await as(owner, 'owner@gmail.com')
+
+    const decWithMaturities = {
+        monthKey: '2026-12',
+        income: 3000,
+        budgets: {},
+        expenses: [],
+        maturities: [
+            { id: 'm-ok', service: 'Internet', amount: 15000, date: '2026-12-31', status: 'pending' },
+            { id: 'm-paid', service: 'Agua', amount: 4000, date: '2026-12-31', status: 'paid' },
+            { id: 'm-bad', service: 'Fecha imposible', amount: 1000, date: '2026-02-31', status: 'pending' },
+        ],
+        incomes: [],
+        goals: [],
+    }
+    const revAfterThird = (await db.query(
+        'select public.sync_space_entries($1::uuid, $2::int, $3::jsonb, $4::text[]) as rev',
+        [spaceId, revAfterSecond, JSON.stringify({ 'planner-2026-12': decWithMaturities }), []],
+    )).rows[0].rev
+    assert.equal(revAfterThird, revAfterSecond + 1)
+
+    const versions2 = await rows(`select revision, payload from planner_versions where space_id = '${spaceId}'::uuid order by revision desc`)
+    assert.equal(versions2.length, 2)
+    assert.equal(versions2[0].revision, revAfterSecond)
+    assert.deepEqual(Object.keys(versions2[0].payload.entries).sort(), ['planner-2026-11', 'planner-cards'])
+    assert.equal(versions2[0].payload.entries['planner-2026-11'].income, 2500)
+
+    // 5. read_space_delta: unchanged, full y delta intermedio con all_keys
+    const unchangedDelta = (await db.query(
+        'select public.read_space_delta($1::uuid, $2::int) as d',
+        [spaceId, revAfterThird],
+    )).rows[0].d
+    assert.equal(unchangedDelta.unchanged, true)
+    assert.equal(unchangedDelta.revision, revAfterThird)
+
+    const fullDelta = (await db.query(
+        'select public.read_space_delta($1::uuid, -1) as d',
+        [spaceId],
+    )).rows[0].d
+    assert.equal(fullDelta.unchanged, false)
+    assert.equal(fullDelta.full, true)
+    assert.deepEqual(Object.keys(fullDelta.entries).sort(), ['planner-2026-11', 'planner-2026-12', 'planner-cards'])
+
+    const partialDelta = (await db.query(
+        'select public.read_space_delta($1::uuid, $2::int) as d',
+        [spaceId, revAfterSecond],
+    )).rows[0].d
+    assert.equal(partialDelta.unchanged, false)
+    assert.equal(partialDelta.full, false)
+    assert.deepEqual(Object.keys(partialDelta.entries), ['planner-2026-12'])
+    assert.deepEqual(partialDelta.all_keys, ['planner-2026-11', 'planner-2026-12', 'planner-cards'])
+
+    // 6. due_maturities_to_notify sobre datos guardados vía sync_space_entries (con planner_spaces.payload vacío)
+    const janWithFar = {
+        monthKey: '2027-01',
+        income: 3000,
+        budgets: {},
+        expenses: [],
+        maturities: [
+            { id: 'm-jan-ok', service: 'Expensas', amount: 50000, date: '2027-01-02', status: 'pending', card: 'Visa', sequence: '1/3' },
+            { id: 'm-jan-far', service: 'Patente', amount: 30000, date: '2027-01-15', status: 'pending' },
+        ],
+        incomes: [],
+        goals: [],
+    }
+    const revAfterJan = (await db.query(
+        'select public.sync_space_entries($1::uuid, $2::int, $3::jsonb, $4::text[]) as rev',
+        [spaceId, revAfterThird, JSON.stringify({ 'planner-2027-01': janWithFar }), []],
+    )).rows[0].rev
+    assert.equal(revAfterJan, revAfterThird + 1)
+
+    await db.exec('reset role')
+    const rawSpacePayload = (await rows(`select payload from planner_spaces where id = '${spaceId}'::uuid`))[0].payload
+    assert.deepEqual(rawSpacePayload, { version: 1, entries: {} })
+    const dueRows = await rows("select maturity_id, due_date::text as due_date, service, amount::float8 as amount from public.due_maturities_to_notify('2026-12-31T12:00:00Z'::timestamptz)")
+    assert.deepEqual(dueRows.map(r => r.maturity_id), ['m-ok', 'm-jan-ok'])
+
+    // 7. replace_space_entries: reemplaza atómicamente, limpia claves previas, rechaza revisión obsoleta y guarda snapshot previo
+    await db.exec(`update public.planner_versions set saved_at = now() - interval '31 seconds' where space_id = '${spaceId}'::uuid`)
+    await db.exec('set role authenticated')
+    await as(owner, 'owner@gmail.com')
+
+    const staleReplace = (await db.query(
+        'select public.replace_space_entries($1::uuid, $2::int, $3::jsonb) as rev',
+        [spaceId, revAfterThird, JSON.stringify({ 'planner-cards': ['Nope'] })],
+    )).rows[0].rev
+    assert.equal(staleReplace, null)
+
+    const revAfterReplace = (await db.query(
+        'select public.replace_space_entries($1::uuid, $2::int, $3::jsonb) as rev',
+        [spaceId, revAfterJan, JSON.stringify({ 'planner-cards': ['Master'] })],
+    )).rows[0].rev
+    assert.equal(revAfterReplace, revAfterJan + 1)
+
+    const afterReplaceFull = (await db.query(
+        'select public.read_space_delta($1::uuid, -1) as d',
+        [spaceId],
+    )).rows[0].d
+    assert.deepEqual(afterReplaceFull.entries, { 'planner-cards': ['Master'] })
+
+    const versionsAfterReplace = await rows(`select revision, payload from planner_versions where space_id = '${spaceId}'::uuid order by revision desc`)
+    assert.equal(versionsAfterReplace.length, 3)
+    assert.equal(versionsAfterReplace[0].revision, revAfterJan)
+    assert.deepEqual(
+        Object.keys(versionsAfterReplace[0].payload.entries).sort(),
+        ['planner-2026-11', 'planner-2026-12', 'planner-2027-01', 'planner-cards'],
+    )
+})
+
+function deltaFixture(initialEntries = {}) {
+    const map = new Map()
+    const storage = {
+        getItem: key => map.get(key) ?? null,
+        setItem: (key, value) => map.set(key, value),
+        removeItem: key => map.delete(key),
+    }
+    const calls = {
+        readDelta: [],
+        syncEntries: [],
+        replaceEntries: [],
+        update: [],
+    }
+    const entryRevisions = new Map()
+    const entries = new Map()
+    for (const [k, v] of Object.entries(initialEntries)) {
+        entries.set(k, structuredClone(v))
+        entryRevisions.set(k, 1)
+    }
+    const remote = {
+        id: 'family',
+        owner_id: 'a',
+        kind: 'family',
+        members: ['b'],
+        revision: 1,
+    }
+    const buildPayload = () => ({
+        version: 1,
+        entries: Object.fromEntries([...entries.entries()].map(([k, v]) => [k, structuredClone(v)])),
+    })
+    const api = {
+        read: async () => ({ ...remote, payload: buildPayload() }),
+        async update(id, rev, fields) {
+            calls.update.push({ id, rev, fields: structuredClone(fields) })
+            if (rev !== remote.revision) return null
+            entries.clear()
+            entryRevisions.clear()
+            remote.revision += 1
+            for (const [k, v] of Object.entries(fields.payload.entries)) {
+                entries.set(k, structuredClone(v))
+                entryRevisions.set(k, remote.revision)
+            }
+            return { revision: remote.revision }
+        },
+        async readDelta(id, sinceRevision) {
+            calls.readDelta.push({ id, sinceRevision })
+            if (sinceRevision >= 0 && sinceRevision === remote.revision) {
+                return { id: remote.id, owner_id: remote.owner_id, kind: remote.kind, revision: remote.revision, members: remote.members, unchanged: true }
+            }
+            if (sinceRevision < 0) {
+                return {
+                    id: remote.id,
+                    owner_id: remote.owner_id,
+                    kind: remote.kind,
+                    revision: remote.revision,
+                    members: remote.members,
+                    unchanged: false,
+                    full: true,
+                    entries: buildPayload().entries,
+                }
+            }
+            const changed = {}
+            for (const [k, v] of entries.entries()) {
+                if ((entryRevisions.get(k) ?? 0) > sinceRevision) {
+                    changed[k] = structuredClone(v)
+                }
+            }
+            return {
+                id: remote.id,
+                owner_id: remote.owner_id,
+                kind: remote.kind,
+                revision: remote.revision,
+                members: remote.members,
+                unchanged: false,
+                full: false,
+                entries: changed,
+                all_keys: [...entries.keys()].sort(),
+            }
+        },
+        async syncEntries(id, rev, payload) {
+            calls.syncEntries.push({ id, rev, payload: structuredClone(payload) })
+            if (rev !== remote.revision) return null
+            remote.revision += 1
+            for (const k of payload.deletes) {
+                entries.delete(k)
+                entryRevisions.delete(k)
+            }
+            for (const [k, v] of Object.entries(payload.upserts)) {
+                entries.set(k, structuredClone(v))
+                entryRevisions.set(k, remote.revision)
+            }
+            return { revision: remote.revision }
+        },
+        async replaceEntries(id, rev, nextEntries) {
+            calls.replaceEntries.push({ id, rev, entries: structuredClone(nextEntries) })
+            if (rev !== remote.revision) return null
+            remote.revision += 1
+            entries.clear()
+            entryRevisions.clear()
+            for (const [k, v] of Object.entries(nextEntries)) {
+                entries.set(k, structuredClone(v))
+                entryRevisions.set(k, remote.revision)
+            }
+            return { revision: remote.revision }
+        },
+    }
+    const open = userId => spaceStore(storage, userId, { id: remote.id, revision: remote.revision, payload: buildPayload() })
+    return { storage, api, remote, entries, calls, buildPayload, open }
+}
+
+test('spaceStore API delta: escritura parcial envía solo el mes editado', async () => {
+    const fx = deltaFixture({
+        'planner-2026-10': baseMonth('2026-10'),
+        'planner-2026-11': baseMonth('2026-11'),
+        'planner-2026-12': baseMonth('2026-12'),
+    })
+    const db = fx.open('a')
+    const snapDec = readMonth(db, '2026-12')
+    saveMonth(db, snapDec, { ...snapDec.data, income: 123456 })
+
+    await db.sync(fx.api)
+    assert.equal(db.dirty, false)
+    assert.equal(db.statusCode, 'synced')
+    assert.equal(fx.calls.update.length, 0)
+    assert.equal(fx.calls.replaceEntries.length, 0)
+    assert.equal(fx.calls.syncEntries.length, 1)
+    assert.deepEqual(Object.keys(fx.calls.syncEntries[0].payload.upserts), ['planner-2026-12'])
+    assert.deepEqual(fx.calls.syncEntries[0].payload.deletes, [])
+    assert.equal(fx.calls.syncEntries[0].payload.upserts['planner-2026-12'].income, 123456)
+})
+
+test('spaceStore API delta: lectura parcial auto-fusiona y aplica borrado remoto', async () => {
+    const fx = deltaFixture({
+        'planner-2026-10': baseMonth('2026-10'),
+        'planner-2026-11': baseMonth('2026-11'),
+        'planner-2026-12': baseMonth('2026-12'),
+    })
+    const a = fx.open('a')
+    const b = fx.open('b')
+
+    // A borra 2026-10 y agrega un gasto en 2026-12
+    a.removeItem('planner-2026-10')
+    const snapDecA = readMonth(a, '2026-12')
+    saveMonth(a, snapDecA, register(snapDecA.data, {
+        amount: 3200,
+        description: 'Gasto A',
+        date: '2026-12-05',
+        categoryId: 'food',
+        type: 'need',
+    }))
+
+    // B agrega un gasto en 2026-12 sin tocar 2026-10
+    const snapDecB = readMonth(b, '2026-12')
+    saveMonth(b, snapDecB, register(snapDecB.data, {
+        amount: 4500,
+        description: 'Gasto B',
+        date: '2026-12-06',
+        categoryId: 'food',
+        type: 'want',
+    }))
+
+    await a.sync(fx.api)
+    assert.equal(fx.remote.revision, 2)
+
+    await b.sync(fx.api)
+    assert.equal(b.dirty, false)
+    assert.equal(b.statusCode, 'synced')
+    assert.equal(b.conflicts.length, 0)
+    // B pidió lectura delta desde rev 1 (no full fallback)
+    assert.equal(fx.calls.readDelta.at(-1).sinceRevision, 1)
+    assert.equal(fx.calls.readDelta.filter(c => c.sinceRevision < 0).length, 0)
+    // 2026-10 fue eliminado localmente y en remoto; 2026-12 tiene ambos gastos
+    assert.equal(b.getItem('planner-2026-10'), null)
+    assert.equal(fx.entries.has('planner-2026-10'), false)
+    const mergedExpenses = readMonth(b, '2026-12').data.expenses.map(e => e.description)
+    assert.ok(mergedExpenses.includes('Café base'))
+    assert.ok(mergedExpenses.includes('Gasto A'))
+    assert.ok(mergedExpenses.includes('Gasto B'))
+    assert.equal(mergedExpenses.length, 3)
+})
+
+test('spaceStore API delta: db.replace invoca replaceEntries y no syncEntries', async () => {
+    const fx = deltaFixture({
+        'planner-2026-11': baseMonth('2026-11'),
+        'planner-cards': ['Visa'],
+    })
+    const db = fx.open('a')
+    db.replace({ version: 1, entries: { 'planner-cards': ['Amex'] } })
+
+    await db.sync(fx.api)
+    assert.equal(db.dirty, false)
+    assert.equal(db.statusCode, 'synced')
+    assert.equal(fx.calls.replaceEntries.length, 1)
+    assert.equal(fx.calls.syncEntries.length, 0)
+    assert.equal(fx.calls.update.length, 0)
+    assert.deepEqual(fx.calls.replaceEntries[0].entries, { 'planner-cards': ['Amex'] })
+    assert.equal(fx.entries.has('planner-2026-11'), false)
+})
+
+test('spaceStore API delta: valida límite de 500 KB por entrada y permite historial total > 4 MB', async () => {
+    // 1. Entrada individual > 500 KB rechazada sin llamar a syncEntries
+    const fxBigEntry = deltaFixture({ 'planner-2026-12': baseMonth('2026-12') })
+    const dbBig = fxBigEntry.open('a')
+    let statusBig = ''
+    dbBig.subscribe(s => { statusBig = s })
+    const snapBig = readMonth(dbBig, '2026-12')
+    saveMonth(dbBig, snapBig, {
+        ...snapBig.data,
+        expenses: [
+            { id: 'e-huge', amount: 10, date: '2026-12-01', categoryId: 'food', type: 'need', description: 'x'.repeat(505_000) },
+        ],
+    })
+    await dbBig.sync(fxBigEntry.api)
+    assert.equal(fxBigEntry.calls.syncEntries.length, 0)
+    assert.equal(dbBig.statusCode, 'error')
+    assert.match(statusBig, /500 KB/)
+
+    // 2. Historial total > 4 MB (9 meses de ~480 KB c/u) + edición de un mes liviano sí sincroniza con syncEntries
+    const bigHistory = {}
+    const chunk = 'h'.repeat(239_000)
+    for (let m = 1; m <= 9; m++) {
+        const key = '2026-' + String(m).padStart(2, '0')
+        bigHistory['planner-' + key] = baseMonth(key, {
+            expenses: [
+                { id: 'h1-' + m, amount: 10, date: key + '-01', categoryId: 'food', type: 'need', description: chunk },
+                { id: 'h2-' + m, amount: 10, date: key + '-02', categoryId: 'food', type: 'need', description: chunk },
+            ],
+        })
+    }
+    bigHistory['planner-2026-12'] = baseMonth('2026-12')
+    const totalBytes = new TextEncoder().encode(JSON.stringify({ version: 1, entries: bigHistory })).length
+    assert.ok(totalBytes > 4_000_000, `Esperaba historial > 4 MB, obtuvo ${totalBytes}`)
+
+    const fxLargeHistory = deltaFixture(bigHistory)
+    const dbHist = fxLargeHistory.open('a')
+    const snapLight = readMonth(dbHist, '2026-12')
+    saveMonth(dbHist, snapLight, { ...snapLight.data, income: 250000 })
+
+    await dbHist.sync(fxLargeHistory.api)
+    assert.equal(dbHist.dirty, false)
+    assert.equal(dbHist.statusCode, 'synced')
+    assert.equal(fxLargeHistory.calls.syncEntries.length, 1)
+    assert.equal(fxLargeHistory.calls.update.length, 0)
+    assert.deepEqual(Object.keys(fxLargeHistory.calls.syncEntries[0].payload.upserts), ['planner-2026-12'])
+    assert.equal(fxLargeHistory.entries.get('planner-2026-12').income, 250000)
 })

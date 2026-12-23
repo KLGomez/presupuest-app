@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildBiSnapshot, simulateWhatIf } from './src/utils/analytics.js'
+import { buildBiSnapshot, simulateWhatIf } from './src/utils/analytics.ts'
 import {
     applyParsedExpense,
     buildBiDiagnosisPayload,
     hashDiagnosisPayload,
     loadCachedDiagnosis,
     saveCachedDiagnosis,
-} from './src/utils/ai.js'
-import { CATEGORIES } from './src/utils/constants.js'
+} from './src/utils/ai.ts'
+import { CATEGORIES } from './src/utils/constants.ts'
 
 function memoryDb(initial = {}) {
     const map = new Map(Object.entries(initial))

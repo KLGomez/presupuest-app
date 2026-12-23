@@ -1,6 +1,6 @@
 import {createElement} from 'react'
 import {ChevronLeft,ChevronRight,Sun,Moon,Plus,ChartColumn,LayoutGrid,CalendarDays,SlidersHorizontal,Wallet,CalendarRange} from 'lucide-react'
-import {usePlanner} from '../context/PlannerContext'
+import {usePlannerState,usePlannerActions,usePlannerUi} from '../context/PlannerContext'
 import {useTheme} from '../context/ThemeContext'
 import {shiftMonth} from '../utils/planner'
 import Reminders from './Reminders'
@@ -13,7 +13,9 @@ const sections = [
 ]
 
 export default function Header({onOpenNewExpense,account,userId}) {
-    const {selectedMonth,setSelectedMonth,activeTab,setActiveTab} = usePlanner()
+    const {selectedMonth} = usePlannerState()
+    const {setSelectedMonth} = usePlannerActions()
+    const {activeTab,setActiveTab} = usePlannerUi()
     const {isDark,toggleTheme} = useTheme()
     const month = new Date(selectedMonth+'-01T00:00:00').toLocaleDateString('es-AR',{month:'long',year:'numeric'}).replace(' de ',' ')
     return <>

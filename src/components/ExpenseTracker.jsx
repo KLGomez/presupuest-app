@@ -1,6 +1,6 @@
 import { defaultDate, lastDate, newId, savingsPortion, sumAmounts } from '../utils/planner';
 import { useMemo, useState, useRef } from 'react';
-import { usePlanner } from '../context/PlannerContext';
+import { usePlannerActions, usePlannerState, usePlannerUi } from '../context/PlannerContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { EXPENSE_TYPES, PAYMENT_METHODS, paymentMethodLabel } from '../utils/constants';
 import { formatCurrency, formatDate } from '../utils/formatters';
@@ -12,7 +12,9 @@ const toCents = value => Math.round((Number(value) || 0) * 100);
 const makeSplitRow = (method = 'cash', amount = '', card = '') => ({ id: newId(), method, card, amount });
 
 const ExpenseTracker = ({ onClose, userId = null }) => {
-    const { categories, cards, editExpense, addExpense, setFilterType, data, deleteExpense, expenseToPrefill, selectedMonth } = usePlanner();
+    const { categories, cards, data, selectedMonth } = usePlannerState();
+    const { editExpense, addExpense, deleteExpense } = usePlannerActions();
+    const { filterType, setFilterType, expenseToPrefill } = usePlannerUi();
     const { confirm, toast } = useFeedback();
 
     const bill = expenseToPrefill;
@@ -199,7 +201,7 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
                     : `Gasto registrado · ${formatCurrency(fields.amount)}`;
         setFeedback(msg);
         toast(msg, { tone: 'success', duration: 3500 });
-        if (data.filterType !== 'all' && data.filterType !== fields.type) setFilterType('all');
+        if (filterType !== 'all' && filterType !== fields.type) setFilterType('all');
         if (bill) onClose();
         else reset();
     };
@@ -222,11 +224,11 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
     );
     const query = normalizeText(search.trim());
     const hasActiveFilters = Boolean(
-        query || categoryFilter !== 'all' || cardFilter !== 'all' || authorFilter !== 'all' || data.filterType !== 'all'
+        query || categoryFilter !== 'all' || cardFilter !== 'all' || authorFilter !== 'all' || filterType !== 'all'
     );
 
     const filteredExpenses = data.expenses.filter(e => {
-        if (data.filterType !== 'all' && e.type !== data.filterType) return false;
+        if (filterType !== 'all' && e.type !== filterType) return false;
         if (categoryFilter !== 'all' && e.categoryId !== categoryFilter) return false;
         if (cardFilter !== 'all') {
             const hasCard = e.card === cardFilter
@@ -256,7 +258,7 @@ const ExpenseTracker = ({ onClose, userId = null }) => {
         setCategoryFilter('all');
         setCardFilter('all');
         setAuthorFilter('all');
-        if (data.filterType !== 'all') setFilterType('all');
+        if (filterType !== 'all') setFilterType('all');
     };
 
     return (

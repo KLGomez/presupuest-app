@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { register, removeExpense, defaultDate, totals, readMonth, saveMonth, restore, backup } from './src/utils/planner.js'
+import { register, removeExpense, defaultDate, totals, readMonth, saveMonth, restore, backup } from './src/utils/planner.ts'
 
 const bill = {id:'a', amount:100, date:'2026-11-15', service:'Luz', type:'need', status:'pending'}
 const month = {monthKey:'2026-11', income:200, budgets:{food:120}, expenses:[], maturities:[bill]}
@@ -90,7 +90,7 @@ test('Un mes antiguo conserva gastos desfasados sin reescribirlos', () => {
     assert.equal(db.getItem(key),raw)
 })
 
-import { balances, schedule, saveSchedule, copyBudgets, editExpense, sumAmounts } from './src/utils/planner.js'
+import { balances, schedule, saveSchedule, copyBudgets, editExpense, sumAmounts } from './src/utils/planner.ts'
 
 const purchase = {description:'Compra', date:'2026-12-31', type:'need', amount:100, categoryId:'food', card:'Demo'}
 
@@ -164,9 +164,9 @@ test('addedBy se preserva al registrar, editar y restaurar movimientos', () => {
     assert.equal(readMonth(dest,'2026-12').data.expenses[0].addedBy, 'Ana')
 })
 
-import {annualReport,reportTables,summarize} from './src/utils/reports.js'
-import {CATEGORIES, paymentMethodLabel} from './src/utils/constants.js'
-import {excelBytes,pdfBytes} from './src/utils/exportReports.js'
+import {annualReport,reportTables,summarize} from './src/utils/reports.ts'
+import {CATEGORIES, paymentMethodLabel} from './src/utils/constants.ts'
+import {excelBytes,pdfBytes} from './src/utils/exportReports.ts'
 
 test('El informe distingue ahorro, pagos, meses ausentes y errores', () => {
     const db = memory()
@@ -233,7 +233,7 @@ test('Excel conserva valores, fórmulas y conceptos como texto. PDF genera tabla
     assert.match(pdf,/\/Count 3\b/)
 })
 
-import { cardPortion, editMaturity, removeSeriesPending, renameCardInDb, savingsPortion, scheduleMaturities, saveMaturitySchedule } from './src/utils/planner.js'
+import { cardPortion, editMaturity, removeSeriesPending, renameCardInDb, savingsPortion, scheduleMaturities, saveMaturitySchedule } from './src/utils/planner.ts'
 
 test('scheduleMaturities y saveMaturitySchedule ajustan fin de mes, son atómicos y compatibles con removeSeriesPending', () => {
     const rent = { service: 'Alquiler', amount: 450000, type: 'need', date: '2027-01-31' }
@@ -318,7 +318,7 @@ test('renameCardInDb renombra en catálogo y en múltiples meses de forma atómi
     assert.equal(readMonth(db, '2027-02').data.maturities[0].card, 'Visa Titular')
 })
 
-import {formatCurrency} from './src/utils/formatters.js'
+import {formatCurrency} from './src/utils/formatters.ts'
 
 test('Los centavos conservan siempre dos cifras y los pesos enteros quedan compactos',()=>{
     assert.match(formatCurrency(42599.9),/42\.599,90$/)
@@ -425,4 +425,102 @@ test('Vivienda, descuento de ahorros y pagos divididos mantienen invariantes exa
         cardRaw: JSON.stringify(['Visa']),
     }, 'Visa', 'Visa Gal')
     assert.equal(cardPortion(renamed.current.data.expenses.find(e => e.description === 'Heladera'), 'Visa Gal'), 45000)
+})
+
+import {
+    addCategoryInDb,
+    updateCategoryInDb,
+    removeCategoryInDb,
+    addCardInDb,
+    removeCardInDb,
+} from './src/utils/planner.ts'
+
+test('Catálogo de categorías: alta, edición, borrado, duplicados, protegidas y lock optimista', () => {
+    const db = memory()
+    const initialCategories = [
+        { id: 'food', name: 'Comida', color: '#111111' },
+        { id: 'other', name: 'Otros', color: '#222222' },
+    ]
+    const initialRaw = JSON.stringify(initialCategories)
+    db.setItem('planner-categories', initialRaw)
+    const snap0 = { categories: initialCategories, categoryRaw: initialRaw }
+
+    // Alta válida (recorta espacios)
+    const added = addCategoryInDb(db, snap0, '  Mascotas  ', '  #33aa55  ')
+    assert.equal(added.categories.length, 3)
+    const pet = added.categories[2]
+    assert.equal(pet.name, 'Mascotas')
+    assert.equal(pet.color, '#33aa55')
+    assert.equal(db.getItem('planner-categories'), added.categoryRaw)
+
+    // Rechaza duplicado case-insensitive y vacíos
+    assert.throws(() => addCategoryInDb(db, added, 'mascotas', '#444444'))
+    assert.throws(() => addCategoryInDb(db, added, '   ', '#444444'))
+    assert.throws(() => addCategoryInDb(db, added, 'Viajes', '   '))
+
+    // Edición válida: cambia nombre y conserva color si se omite
+    const renamedOnly = updateCategoryInDb(db, added, pet.id, '  Animales ')
+    assert.equal(renamedOnly.categories[2].name, 'Animales')
+    assert.equal(renamedOnly.categories[2].color, '#33aa55')
+
+    // Edición válida: cambia nombre y color
+    const recolored = updateCategoryInDb(db, renamedOnly, pet.id, 'Animales', '#ff5500')
+    assert.equal(recolored.categories[2].color, '#ff5500')
+
+    // Rechaza edición con nombre vacío, duplicado o id inexistente
+    assert.throws(() => updateCategoryInDb(db, recolored, pet.id, '   '))
+    assert.throws(() => updateCategoryInDb(db, recolored, pet.id, 'comida'))
+    assert.throws(() => updateCategoryInDb(db, recolored, 'inexistente', 'Nueva'))
+
+    // Rechaza borrar categoría protegida (Set y array) o inexistente
+    assert.throws(() => removeCategoryInDb(db, recolored, 'food', new Set(['food'])))
+    assert.throws(() => removeCategoryInDb(db, recolored, 'other', ['other']))
+    assert.throws(() => removeCategoryInDb(db, recolored, 'no-existe', []))
+
+    // Borrado válido de categoría no protegida
+    const removed = removeCategoryInDb(db, recolored, pet.id, ['food', 'other'])
+    assert.equal(removed.categories.length, 2)
+    assert.equal(db.getItem('planner-categories'), removed.categoryRaw)
+
+    // Rechaza borrar la última categoría
+    const oneLeft = removeCategoryInDb(db, removed, 'other', ['food'])
+    assert.equal(oneLeft.categories.length, 1)
+    assert.throws(() => removeCategoryInDb(db, oneLeft, 'food', []))
+
+    // Rechaza lock optimista desactualizado sin corromper db
+    const staleRaw = JSON.stringify([{ id: 'external', name: 'Externa', color: '#000000' }])
+    db.setItem('planner-categories', staleRaw)
+    assert.throws(() => addCategoryInDb(db, oneLeft, 'Nueva', '#123456'))
+    assert.throws(() => updateCategoryInDb(db, oneLeft, 'food', 'Modificada'))
+    assert.throws(() => removeCategoryInDb(db, removed, 'other', []))
+    assert.equal(db.getItem('planner-categories'), staleRaw)
+})
+
+test('Catálogo de tarjetas: alta, borrado, duplicados y lock optimista', () => {
+    const db = memory()
+    const snap0 = { cards: [], cardRaw: null }
+
+    // Alta válida (recorta espacios)
+    const added1 = addCardInDb(db, snap0, '  Visa  ')
+    assert.deepEqual(added1.cards, ['Visa'])
+    assert.equal(db.getItem('planner-cards'), added1.cardRaw)
+
+    const added2 = addCardInDb(db, added1, 'Master')
+    assert.deepEqual(added2.cards, ['Visa', 'Master'])
+
+    // Rechaza duplicado case-insensitive y vacío
+    assert.throws(() => addCardInDb(db, added2, 'visa'))
+    assert.throws(() => addCardInDb(db, added2, '   '))
+
+    // Borrado válido
+    const removed = removeCardInDb(db, added2, 'Visa')
+    assert.deepEqual(removed.cards, ['Master'])
+    assert.equal(db.getItem('planner-cards'), removed.cardRaw)
+
+    // Lock optimista desactualizado no corrompe el valor previo en db
+    const staleRaw = JSON.stringify(['Amex'])
+    db.setItem('planner-cards', staleRaw)
+    assert.throws(() => addCardInDb(db, removed, 'Naranja'))
+    assert.throws(() => removeCardInDb(db, added2, 'Master'))
+    assert.equal(db.getItem('planner-cards'), staleRaw)
 })
